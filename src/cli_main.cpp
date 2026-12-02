@@ -20,8 +20,8 @@
 //   report revenue
 //   report status <ESTADO>
 //   report agency <agencia>
-//   save <ruta>      (S4: la persistencia real aun no existe)
-//   load <ruta>      (S4)
+//   save <ruta>
+//   load <ruta>
 //   help
 //   quit
 //
@@ -218,7 +218,7 @@ void printHelp(std::ostream& out)
         << "  package cancel <codigo>\n"
         << "  package dispatch <agencia>\n"
         << "  report revenue | status <ESTADO> | agency <agencia>\n"
-        << "  save <ruta> / load <ruta>   (pendiente S4)\n"
+        << "  save <ruta> | load <ruta>\n"
         << "  quit\n";
 }
 
@@ -534,8 +534,17 @@ bool runCommand(NodeDispatch& app, const std::string& line, std::ostream& out)
 
     if (command == "save" || command == "load")
     {
-        // Stubs de N3: el contrato existe, la persistencia real es S4.
-        out << "ERROR " << command << " no implementado (pendiente S4)\n";
+        std::string path;
+        input >> path;
+
+        if (path.empty())
+        {
+            out << "ERROR " << command << " requiere una ruta\n";
+            return true;
+        }
+
+        const bool ok = command == "save" ? app.save(path) : app.load(path);
+        out << (ok ? "OK " : "ERROR ") << command << ' ' << path << '\n';
         return true;
     }
 
