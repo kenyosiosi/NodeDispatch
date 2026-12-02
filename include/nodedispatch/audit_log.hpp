@@ -44,6 +44,10 @@ public:
 
     std::size_t size() const;
 
+    // Todos los eventos, del mas antiguo al mas reciente. Lo usa el snapshot
+    // (S4.2) para reconstruir el historial.
+    Designar::DynArray<PackageEvent> all() const;
+
     void clear();
 
 private:

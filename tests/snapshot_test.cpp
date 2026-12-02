@@ -1,0 +1,202 @@
+// -----------------------------------------------------------------------------
+// NodeDispatch - Snapshot ND1: save, load y round-trip (S4.2)
+//
+// El estado de referencia son 3 agencias, 5 clientes y 10 paquetes, como pide
+// la tarjeta. El round-trip se comprueba de la forma mas dura: guardar, cargar
+// en una instancia nueva y volver a guardar; los dos archivos deben ser
+// identicos byte a byte.
+// -----------------------------------------------------------------------------
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include <doctest/doctest.h>
+
+#include "nodedispatch/node_dispatch.hpp"
+
+using namespace nodedispatch;
+
+namespace {
+
+const char* kFileA = "nodedispatch_snapshot_a.nd1";
+const char* kFileB = "nodedispatch_snapshot_b.nd1";
+const char* kFileBad = "nodedispatch_snapshot_bad.nd1";
+
+Client cliente(const std::string& id, const std::string& nombre)
+{
+    Client client;
+    client.nationalId = id;
+    client.firstName = nombre;
+    client.lastName = "Perez";
+    client.phone = "+58-412-0000000";
+    client.address.state = "Distrito Capital";
+    client.address.city = "Caracas";
+    client.address.exactAddress = "Calle 1";
+    client.address.postalCode = "1010";
+    return client;
+}
+
+Agency agencia(const std::string& id, const std::string& nombre)
+{
+    Agency agency;
+    agency.id = id;
+    agency.name = nombre;
+    agency.location.state = "Distrito Capital";
+    agency.location.city = "Caracas";
+    agency.location.exactAddress = "Av. 1";
+    agency.location.postalCode = "1010";
+    return agency;
+}
+
+Package paquete(const std::string& code, const std::string& agency,
+                PackageStatus status, std::int64_t createdAt)
+{
+    Package package;
+    package.trackingCode = code;
+    package.senderId = "V-1";
+    package.receiverId = "V-2";
+    package.targetAgencyId = agency;
+    package.weightKg = 1.5;
+    package.baseCents = 1000;
+    package.deliverySurchargeCents = 200;
+    package.paymentType = PaymentType::PREPAID;
+    package.deliveryMethod = DeliveryMethod::AGENCY_PICKUP;
+    package.serviceLevel = ServiceLevel::STANDARD;
+    package.status = status;
+    package.createdAt = createdAt;
+    package.updatedAt = createdAt;
+    return package;
+}
+
+// 3 agencias, 5 clientes y 10 paquetes en estados distintos.
+void buildState(NodeDispatch& app)
+{
+    app.addAgency(agencia("AG-CCS", "Caracas"), "");
+    app.addAgency(agencia("AG-CCS-CH", "Chacao"), "AG-CCS");
+    app.addAgency(agencia("AG-VAL", "Valencia"), "AG-CCS");
+
+    for (int i = 1; i <= 5; ++i)
+    {
+        app.registerClient(cliente("V-" + std::to_string(i), "Cliente " + std::to_string(i)));
+    }
+
+    const char* agencias[] = {"AG-CCS", "AG-CCS-CH", "AG-VAL"};
+
+    for (int i = 1; i <= 10; ++i)
+    {
+        const std::string code = "ND-00000" + std::to_string(i);
+        Package p = paquete(code, agencias[i % 3],
+                            i % 3 == 0 ? PackageStatus::AT_LOCAL_AGENCY
+                                       : PackageStatus::REGISTERED,
+                            1795000000 + i);
+        REQUIRE(app.registerPackage(p));
+    }
+}
+
+std::string readFile(const char* path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return buffer.str();
+}
+
+void removeFile(const char* path)
+{
+    std::remove(path);
+}
+
+} // namespace
+
+TEST_SUITE("dominio/snapshot") {
+
+TEST_CASE("round-trip: guardar, cargar en otra instancia y volver a guardar (S4.2)")
+{
+    NodeDispatch original;
+    buildState(original);
+
+    REQUIRE(original.save(kFileA));
+
+    NodeDispatch cargado;
+    REQUIRE(cargado.load(kFileA));
+
+    // Mismo estado visible.
+    CHECK(cargado.packagesByStatus(PackageStatus::REGISTERED).size() ==
+          original.packagesByStatus(PackageStatus::REGISTERED).size());
+    CHECK(cargado.packagesByStatus(PackageStatus::AT_LOCAL_AGENCY).size() ==
+          original.packagesByStatus(PackageStatus::AT_LOCAL_AGENCY).size());
+    CHECK(cargado.totalRevenueCents() == original.totalRevenueCents());
+    CHECK(cargado.findAgency("AG-CCS-CH").has_value());
+    CHECK(cargado.packagesAtAgency("AG-VAL").size() == original.packagesAtAgency("AG-VAL").size());
+
+    // Y el volcado es identico byte a byte, lo que cubre eventos y orden.
+    REQUIRE(cargado.save(kFileB));
+    CHECK(readFile(kFileA) == readFile(kFileB));
+
+    removeFile(kFileA);
+    removeFile(kFileB);
+}
+
+TEST_CASE("cargar dos veces el mismo archivo es idempotente (S4.2)")
+{
+    NodeDispatch app;
+    buildState(app);
+    REQUIRE(app.save(kFileA));
+
+    NodeDispatch cargado;
+    REQUIRE(cargado.load(kFileA));
+    const std::int64_t ingresos = cargado.totalRevenueCents();
+    const std::size_t total = cargado.packagesByStatus(PackageStatus::REGISTERED).size();
+
+    REQUIRE(cargado.load(kFileA));
+    CHECK(cargado.totalRevenueCents() == ingresos);
+    CHECK(cargado.packagesByStatus(PackageStatus::REGISTERED).size() == total);
+    CHECK(cargado.packagesAtAgency("AG-VAL").size() == app.packagesAtAgency("AG-VAL").size());
+
+    removeFile(kFileA);
+}
+
+TEST_CASE("una linea corrupta devuelve false sin cargar nada (S4.2)")
+{
+    NodeDispatch app;
+    buildState(app);
+    REQUIRE(app.save(kFileA));
+
+    std::string contenido = readFile(kFileA);
+    const std::size_t pos = contenido.find("PACKAGE|");
+    REQUIRE(pos != std::string::npos);
+    contenido.insert(pos, "BASURA|1|2\n");
+    {
+        std::ofstream out(kFileBad, std::ios::binary);
+        out << contenido;
+    }
+
+    NodeDispatch destino;
+    destino.addAgency(agencia("AG-FAKE", "No debe perderse"), "");
+
+    CHECK_FALSE(destino.load(kFileBad));
+
+    // El estado anterior sigue intacto: no se aplico nada.
+    CHECK(destino.findAgency("AG-FAKE").has_value());
+    CHECK(destino.packagesByStatus(PackageStatus::REGISTERED).is_empty());
+
+    removeFile(kFileA);
+    removeFile(kFileBad);
+}
+
+TEST_CASE("archivo inexistente y version desconocida se rechazan (S4.2)")
+{
+    NodeDispatch app;
+    CHECK_FALSE(app.load("no_existe_este_archivo.nd1"));
+
+    {
+        std::ofstream out(kFileBad, std::ios::binary);
+        out << "ND2\n";
+    }
+    CHECK_FALSE(app.load(kFileBad));
+    removeFile(kFileBad);
+}
+
+} // TEST_SUITE
