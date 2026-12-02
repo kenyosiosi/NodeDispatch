@@ -45,6 +45,10 @@ public:
 
     std::size_t size() const;
 
+    // Todos los clientes, en orden de insercion del mapa. Lo usa el snapshot
+    // (S4.2) para escribir el estado completo.
+    Designar::DynArray<Client> all() const;
+
     void clear();
 
 private:

@@ -53,6 +53,16 @@ std::size_t AuditLog::count(const std::string& trackingCode) const
     return total;
 }
 
+Designar::DynArray<PackageEvent> AuditLog::all() const
+{
+    Designar::DynArray<PackageEvent> out;
+    for (auto it = events_.begin(); it != events_.end(); ++it)
+    {
+        out.append(*it);
+    }
+    return out;
+}
+
 std::size_t AuditLog::size() const
 {
     return static_cast<std::size_t>(events_.size());
