@@ -366,6 +366,25 @@ struct PackageEvent {
 
 Cualquier transición no listada se rechaza con un error de dominio.
 
+```mermaid
+stateDiagram-v2
+    [*] --> REGISTERED: registerPackage
+    REGISTERED --> IN_TRANSIT: salida confirmada
+    REGISTERED --> RETURNED: cancelacion
+    IN_TRANSIT --> AT_LOCAL_AGENCY: llega a la agencia destino
+    AT_LOCAL_AGENCY --> OUT_FOR_DELIVERY: solo HOME_DELIVERY
+    AT_LOCAL_AGENCY --> DELIVERED: retiro en agencia y pago valido
+    OUT_FOR_DELIVERY --> DELIVERED: pago valido
+    OUT_FOR_DELIVERY --> RETURNED: destinatario ausente
+    AT_LOCAL_AGENCY --> RETURNED: pago fallido o vencimiento
+    DELIVERED --> [*]
+    RETURNED --> [*]
+```
+
+La tabla y el diagrama son la misma regla: `canTransition(from, to, paymentStatus,
+deliveryMethod)` en `TrackingEngine`, que es lo que aplica `updateStatus` y lo que
+usa la fachada al despachar.
+
 ### 5.2 Reglas Financieras
 
 - Al registrar un paquete:
@@ -559,6 +578,53 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
 - Ninguna función devuelve punteros o referencias a memoria interna.
 
 ---
+
+### 7.1 Flujo de despacho (secuencia)
+
+```mermaid
+sequenceDiagram
+    actor Op as Operador (CLI)
+    participant F as NodeDispatch (fachada)
+    participant Q as PriorityDispatchQueue
+    participant T as TrackingEngine
+    participant I as InventoryIndex
+    participant A as AuditLog
+
+    Op->>F: dispatchNextPackage(agencyId)
+    F->>Q: dispatch(agencyId, packages)
+    Q->>T: find(codigo) + estado actual
+    alt entrada obsoleta
+        Q-->>Q: se descarta (lazy deletion)
+    else paquete no despachable (COD impago)
+        Q-->>F: se aparta y vuelve a la cola
+    else paquete elegible
+        Q-->>F: DispatchEntry
+        F->>T: updateStatus(OUT_FOR_DELIVERY o DELIVERED)
+        T-->>F: OperationResult
+        F->>I: remove(agencia, codigo)
+        F->>A: append(PackageEvent)
+        F-->>Op: Package (copia)
+    end
+```
+
+Si el paquete no puede salir —Cobro Destino sin pagar— la fachada lo devuelve a la
+cola al final del intento, para que no bloquee a los que sí pueden despacharse.
+
+### 7.2 Revisión final del SDD contra la implementación
+
+Comprobado antes de cerrar la v4, sección por sección:
+
+| Sección | Qué dice el SDD | Qué hace el código |
+| :--- | :--- | :--- |
+| §4.1 | seis enums y `OperationResult` | `types.hpp`, con `static_assert` de valores y `toMessage` constexpr |
+| §4.3 | texto en `std::string`, dinero en centavos | `static_assert` por campo en `types_test.cpp`; `totalCents` en `package.hpp` |
+| §5.1 | tabla de transiciones | `canTransition`, con la misma tabla y las condiciones del 5.2 |
+| §5.2 | total = base + recargo solo a domicilio; COD exige pago | `totalCents` y la condición de `DELIVERED` |
+| §6.2 | `track` devuelve copia | `TrackingEngine::find` devuelve `std::optional<Package>` |
+| §6.3 | inventario = stock presente | `InventoryIndex` indexa al llegar; corregido en S3.1 |
+| §6.4 | cola por agencia con eliminación perezosa | `PriorityDispatchQueue`, con descarte por estado, agencia, nivel y hora |
+| §6.6 | snapshot ND1 | `save`/`load` con round-trip byte a byte |
+| §7 | 15 métodos `bool` / `optional` / `DynArray` | contrato congelado; sin `mark*` públicos |
 
 ## 8. Concurrencia (Mejora Opcional)
 
