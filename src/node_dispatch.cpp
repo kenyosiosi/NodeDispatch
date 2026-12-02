@@ -8,7 +8,12 @@
 
 #include "nodedispatch/node_dispatch.hpp"
 
+#include <cstddef>
 #include <ctime>
+#include <fstream>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <string>
 
 #include "nodedispatch/agency_api.hpp"
@@ -55,6 +60,111 @@ const char* paymentStatusName(PaymentStatus status)
         return "FAILED";
     }
     return "DESCONOCIDO";
+}
+
+// --- Codec del snapshot ND1 (S4.2) ----------------------------------------
+
+struct NameValue
+{
+    int value;
+    const char* name;
+};
+
+const NameValue kPaymentType[] = {{0, "PREPAID"}, {1, "CASH_ON_DELIVERY"}};
+const NameValue kPaymentStatus[] = {
+    {0, "PENDING"}, {1, "PAID"}, {2, "FAILED"}};
+const NameValue kDeliveryMethod[] = {{0, "AGENCY_PICKUP"}, {1, "HOME_DELIVERY"}};
+const NameValue kServiceLevel[] = {
+    {1, "EXPRESS_24H"}, {2, "PRIORITY"}, {3, "STANDARD"}};
+const NameValue kPackageStatus[] = {{0, "REGISTERED"}, {1, "IN_TRANSIT"},
+                                    {2, "AT_LOCAL_AGENCY"}, {3, "OUT_FOR_DELIVERY"},
+                                    {4, "DELIVERED"}, {5, "RETURNED"}};
+const NameValue kReturnReason[] = {{0, "NONE"}, {1, "PAYMENT_FAILED"},
+                                   {2, "RECIPIENT_ABSENT"}, {3, "CANCELLED"}};
+
+template <std::size_t N>
+const char* lookupName(const NameValue (&table)[N], int value)
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        if (table[i].value == value)
+        {
+            return table[i].name;
+        }
+    }
+    return nullptr;
+}
+
+template <std::size_t N>
+bool lookupValue(const NameValue (&table)[N], const std::string& name, int& out)
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        if (name == table[i].name)
+        {
+            out = table[i].value;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string quoted(const std::string& text)
+{
+    std::ostringstream out;
+    out << std::quoted(text);
+    return out.str();
+}
+
+// Trocea por '|' respetando comillas y los escapes de std::quoted.
+bool splitFields(const std::string& line, Designar::DynArray<std::string>& fields)
+{
+    std::string current;
+    bool inQuotes = false;
+    bool escaped = false;
+
+    for (const char c : line)
+    {
+        if (escaped)
+        {
+            current += c;
+            escaped = false;
+            continue;
+        }
+        if (inQuotes && c == '\\')
+        {
+            escaped = true;
+            continue;
+        }
+        if (c == '"')
+        {
+            inQuotes = !inQuotes;
+            continue;
+        }
+        if (c == '|' && !inQuotes)
+        {
+            fields.append(current);
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+
+    if (inQuotes || escaped)
+    {
+        return false;
+    }
+
+    fields.append(current);
+    return true;
+}
+
+bool parseInt64(const std::string& text, std::int64_t& out)
+{
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    in >> out;
+    return !in.fail() && in.peek() == std::char_traits<char>::eof();
 }
 
 } // namespace
@@ -322,16 +432,363 @@ std::int64_t NodeDispatch::totalRevenueCents() const
 
 // --- Persistencia (S4.2) -----------------------------------------------------
 
+namespace {
+
+template <typename T, typename Less>
+void insertionSort(Designar::DynArray<T>& items, Less less)
+{
+    for (std::size_t i = 1; i < items.size(); ++i)
+    {
+        const T key = items[i];
+        std::size_t j = i;
+        while (j > 0 && less(key, items[j - 1]))
+        {
+            items[j] = items[j - 1];
+            --j;
+        }
+        items[j] = key;
+    }
+}
+
+void writeAgency(std::ostream& out, const Agency& agency)
+{
+    out << "AGENCY|" << quoted(agency.id) << '|' << quoted(agency.name) << '|'
+        << quoted(agency.location.state) << '|' << quoted(agency.location.city) << '|'
+        << quoted(agency.location.exactAddress) << '|'
+        << quoted(agency.location.postalCode) << '|' << quoted(agency.parentId) << '\n';
+}
+
+void writeClient(std::ostream& out, const Client& client)
+{
+    out << "CLIENT|" << quoted(client.nationalId) << '|' << quoted(client.firstName) << '|'
+        << quoted(client.lastName) << '|' << quoted(client.phone) << '|'
+        << quoted(client.address.state) << '|' << quoted(client.address.city) << '|'
+        << quoted(client.address.exactAddress) << '|' << quoted(client.address.postalCode)
+        << '\n';
+}
+
+void writePackage(std::ostream& out, const Package& package)
+{
+    out << "PACKAGE|" << quoted(package.trackingCode) << '|' << quoted(package.senderId)
+        << '|' << quoted(package.receiverId) << '|' << quoted(package.targetAgencyId) << '|';
+
+    std::ostringstream weight;
+    weight.imbue(std::locale::classic());
+    weight << std::setprecision(std::numeric_limits<double>::max_digits10) << package.weightKg;
+
+    out << weight.str() << '|' << package.baseCents << '|' << package.deliverySurchargeCents
+        << '|' << lookupName(kPaymentType, static_cast<int>(package.paymentType))
+        << '|' << lookupName(kPaymentStatus, static_cast<int>(package.paymentStatus))
+        << '|' << lookupName(kDeliveryMethod, static_cast<int>(package.deliveryMethod))
+        << '|' << lookupName(kServiceLevel, static_cast<int>(package.serviceLevel))
+        << '|' << lookupName(kPackageStatus, static_cast<int>(package.status))
+        << '|' << lookupName(kReturnReason, static_cast<int>(package.returnReason))
+        << '|' << package.createdAt << '|' << package.updatedAt << '\n';
+}
+
+void writeEvent(std::ostream& out, const PackageEvent& event)
+{
+    out << "EVENT|" << quoted(event.trackingCode) << '|'
+        << lookupName(kPackageStatus, static_cast<int>(event.status)) << '|'
+        << event.at << '|' << quoted(event.note) << '\n';
+}
+
+} // namespace
+
 bool NodeDispatch::save(const std::string& path) const
 {
-    (void)path;
-    return false; // S4.2: formato definido en docs/snapshot-format.md (S1.7)
+    std::ofstream out(path, std::ios::binary);
+    if (!out)
+    {
+        return false;
+    }
+
+    out << "ND1\n";
+
+    // Agencias: raiz primero y luego por niveles, para que cada padre exista
+    // antes que sus hijos al cargar.
+    const std::optional<Agency> root = agencies_.root();
+    if (root.has_value())
+    {
+        writeAgency(out, *root);
+
+        const Designar::DynArray<Agency> rest = agencies_.levelOrder(root->id);
+        for (std::size_t i = 0; i < rest.size(); ++i)
+        {
+            if (rest[i].id != root->id)
+            {
+                writeAgency(out, rest[i]);
+            }
+        }
+    }
+
+    Designar::DynArray<Client> clients = clients_.all();
+    insertionSort(clients, [](const Client& a, const Client& b) {
+        return a.nationalId < b.nationalId;
+    });
+    for (std::size_t i = 0; i < clients.size(); ++i)
+    {
+        writeClient(out, clients[i]);
+    }
+
+    Designar::DynArray<Package> packages = packages_.all();
+    insertionSort(packages, [](const Package& a, const Package& b) {
+        return a.trackingCode < b.trackingCode;
+    });
+    for (std::size_t i = 0; i < packages.size(); ++i)
+    {
+        writePackage(out, packages[i]);
+    }
+
+    const Designar::DynArray<PackageEvent> events = audit_.all();
+    for (std::size_t i = 0; i < events.size(); ++i)
+    {
+        writeEvent(out, events[i]);
+    }
+
+    out.flush();
+    return out.good();
 }
 
 bool NodeDispatch::load(const std::string& path)
 {
-    (void)path;
-    return false; // S4.2
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+    {
+        return false;
+    }
+
+    std::string line;
+    if (!std::getline(in, line))
+    {
+        return false;
+    }
+    if (!line.empty() && line.back() == '\r')
+    {
+        line.pop_back();
+    }
+    if (line != "ND1")
+    {
+        return false; // version desconocida: no se adivina
+    }
+
+    // Todo se valida antes de tocar el estado.
+    Designar::DynArray<Agency> agencyData;
+    Designar::DynArray<std::string> agencyParents;
+    Designar::DynArray<Client> clientData;
+    Designar::DynArray<Package> packageData;
+    Designar::DynArray<PackageEvent> eventData;
+
+    Designar::HashMap<std::string, int> agencyIds;
+    Designar::HashMap<std::string, int> clientIds;
+    Designar::HashMap<std::string, int> packageIds;
+
+    while (std::getline(in, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.empty())
+        {
+            continue;
+        }
+
+        Designar::DynArray<std::string> fields;
+        if (!splitFields(line, fields) || fields.size() < 2)
+        {
+            return false;
+        }
+
+        const std::string& tag = fields[0];
+
+        if (tag == "AGENCY")
+        {
+            if (fields.size() != 8)
+            {
+                return false;
+            }
+
+            Agency agency;
+            agency.id = fields[1];
+            agency.name = fields[2];
+            agency.location.state = fields[3];
+            agency.location.city = fields[4];
+            agency.location.exactAddress = fields[5];
+            agency.location.postalCode = fields[6];
+
+            const std::string parentId = fields[7];
+            if (agency.id.empty() ||
+                agencyIds.insert(agency.id, 0) == nullptr)
+            {
+                return false;
+            }
+            if (!parentId.empty() && agencyIds.search(parentId) == nullptr)
+            {
+                return false; // padre debe aparecer antes
+            }
+
+            agencyData.append(agency);
+            agencyParents.append(parentId);
+        }
+        else if (tag == "CLIENT")
+        {
+            if (fields.size() != 9)
+            {
+                return false;
+            }
+
+            Client client;
+            client.nationalId = fields[1];
+            client.firstName = fields[2];
+            client.lastName = fields[3];
+            client.phone = fields[4];
+            client.address.state = fields[5];
+            client.address.city = fields[6];
+            client.address.exactAddress = fields[7];
+            client.address.postalCode = fields[8];
+
+            if (client.nationalId.empty() || clientIds.insert(client.nationalId, 0) == nullptr)
+            {
+                return false;
+            }
+            clientData.append(client);
+        }
+        else if (tag == "PACKAGE")
+        {
+            if (fields.size() != 16)
+            {
+                return false;
+            }
+
+            Package package;
+            package.trackingCode = fields[1];
+            package.senderId = fields[2];
+            package.receiverId = fields[3];
+            package.targetAgencyId = fields[4];
+
+            int paymentTypeValue = 0;
+            int paymentStatusValue = 0;
+            int deliveryMethodValue = 0;
+            int serviceLevelValue = 0;
+            int statusValue = 0;
+            int returnReasonValue = 0;
+
+            if (package.trackingCode.empty() ||
+                packageIds.insert(package.trackingCode, 0) == nullptr ||
+                clientIds.search(package.senderId) == nullptr ||
+                clientIds.search(package.receiverId) == nullptr ||
+                agencyIds.search(package.targetAgencyId) == nullptr ||
+                fields[5].empty() ||
+                !parseInt64(fields[6], package.baseCents) ||
+                !parseInt64(fields[7], package.deliverySurchargeCents) ||
+                !lookupValue(kPaymentType, fields[8], paymentTypeValue) ||
+                !lookupValue(kPaymentStatus, fields[9], paymentStatusValue) ||
+                !lookupValue(kDeliveryMethod, fields[10], deliveryMethodValue) ||
+                !lookupValue(kServiceLevel, fields[11], serviceLevelValue) ||
+                !lookupValue(kPackageStatus, fields[12], statusValue) ||
+                !lookupValue(kReturnReason, fields[13], returnReasonValue) ||
+                !parseInt64(fields[14], package.createdAt) ||
+                !parseInt64(fields[15], package.updatedAt) ||
+                package.baseCents < 0 || package.deliverySurchargeCents < 0)
+            {
+                return false;
+            }
+
+            {
+                std::istringstream weightStream(fields[5]);
+                weightStream.imbue(std::locale::classic());
+                weightStream >> package.weightKg;
+                if (weightStream.fail() || weightStream.peek() != std::char_traits<char>::eof() ||
+                    package.weightKg <= 0.0)
+                {
+                    return false;
+                }
+            }
+
+            package.paymentType = static_cast<PaymentType>(paymentTypeValue);
+            package.paymentStatus = static_cast<PaymentStatus>(paymentStatusValue);
+            package.deliveryMethod = static_cast<DeliveryMethod>(deliveryMethodValue);
+            package.serviceLevel = static_cast<ServiceLevel>(serviceLevelValue);
+            package.status = static_cast<PackageStatus>(statusValue);
+            package.returnReason = static_cast<ReturnReason>(returnReasonValue);
+
+            packageData.append(package);
+        }
+        else if (tag == "EVENT")
+        {
+            if (fields.size() != 5)
+            {
+                return false;
+            }
+
+            PackageEvent event;
+            int statusValue = 0;
+
+            event.trackingCode = fields[1];
+            event.note = fields[4];
+
+            if (packageIds.search(event.trackingCode) == nullptr ||
+                !lookupValue(kPackageStatus, fields[2], statusValue) ||
+                !parseInt64(fields[3], event.at))
+            {
+                return false;
+            }
+
+            event.status = static_cast<PackageStatus>(statusValue);
+            eventData.append(event);
+        }
+        else
+        {
+            return false; // etiqueta desconocida
+        }
+    }
+
+    // Validado todo, se aplica: el estado anterior se descarta.
+    agencies_.clear();
+    clients_.clear();
+    packages_.clear();
+    audit_.clear();
+    inventory_.clear();
+    queues_.clear();
+
+    for (std::size_t i = 0; i < agencyData.size(); ++i)
+    {
+        if (agencies_.addAgency(agencyData[i], agencyParents[i]) != OperationResult::OK)
+        {
+            return false;
+        }
+    }
+
+    for (std::size_t i = 0; i < clientData.size(); ++i)
+    {
+        if (clients_.add(clientData[i]) != OperationResult::OK)
+        {
+            return false;
+        }
+    }
+
+    for (std::size_t i = 0; i < packageData.size(); ++i)
+    {
+        if (packages_.add(packageData[i]) != OperationResult::OK)
+        {
+            return false;
+        }
+
+        // Inventario y cola se reconstruyen desde el estado fisico (S3.1).
+        if (packageData[i].status == PackageStatus::AT_LOCAL_AGENCY)
+        {
+            inventory_.add(packageData[i].targetAgencyId, packageData[i].trackingCode);
+            queues_.enqueue(makeEntry(packageData[i]));
+        }
+    }
+
+    for (std::size_t i = 0; i < eventData.size(); ++i)
+    {
+        audit_.append(eventData[i]);
+    }
+
+    return true;
 }
 
 } // namespace nodedispatch
