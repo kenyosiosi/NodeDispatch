@@ -61,7 +61,7 @@ if(BUILD_SFML)
     # Tratar cabeceras de SFML como sistema para no ensuciar warnings propios.
     if(TARGET sfml-graphics)
         set_target_properties(sfml-graphics sfml-window sfml-system PROPERTIES
-            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${sfml_SOURCE_DIR}/include")
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${sfml_SOURCE_DIR}/include>")
     endif()
 endif()
 
@@ -76,12 +76,14 @@ endif()
 # que sus propias advertencias no ensucien el build de NodeDispatch.
 if(DEFINED designar_SOURCE_DIR)
     set_target_properties(Designar PROPERTIES
-        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${designar_SOURCE_DIR}/include")
+        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${designar_SOURCE_DIR}/include>")
 endif()
 
 add_library(nodedispatch_warnings INTERFACE)
 if(MSVC)
-    target_compile_options(nodedispatch_warnings INTERFACE /W4)
+    # /utf-8 evita C4819 con los comentarios en español y fija la codificacion
+    # de los literales (MSVC asume la pagina de codigo activa del sistema).
+    target_compile_options(nodedispatch_warnings INTERFACE /W4 /utf-8)
 else()
     target_compile_options(nodedispatch_warnings INTERFACE -Wall -Wextra -Wpedantic)
 endif()
@@ -126,7 +128,7 @@ if(BUILD_TESTING)
     # que sus propias advertencias no ensucien el build de NodeDispatch.
     if(TARGET doctest)
         set_target_properties(doctest PROPERTIES
-            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${doctest_SOURCE_DIR}")
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${doctest_SOURCE_DIR}>")
     endif()
 
     # Suite principal: un solo ejecutable con todos los TEST_CASE del dominio.
@@ -177,6 +179,15 @@ if(BUILD_TESTING)
     add_test(NAME cli_demo
         COMMAND nodedispatch_cli --script
                 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cli_demo.txt")
+
+    # S3.11: guion de regresion con los rechazos del contrato y la norma COD.
+    # La CLI no distingue exit codes por comando, asi que se fija la salida
+    # esperado con expresiones regulares: cada una debe aparecer en el transcript.
+    add_test(NAME cli_edge_cases
+        COMMAND nodedispatch_cli --script
+                "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cli_edge_cases.txt")
+    set_tests_properties(cli_edge_cases PROPERTIES
+        PASS_REGULAR_EXPRESSION "OK client add V-1;OK agency add AG-CCS-CH;pago=PAID agencia=AG-CCS-CH totalCents=1500;pago=PENDING agencia=AG-CCS-CH totalCents=2300;ERROR package register ND-900001;ERROR package register ND-900003;ERROR package register ND-900004;ERROR package register ND-900005;ERROR package register ND-900006;ERROR package register ND-900009;ERROR package track ND-999999;ERROR package pay ND-999999;ERROR package pay: estado invalido;ERROR package status: estado invalido;ERROR package status ND-900001 DELIVERED;OK package cancel ND-900001;ERROR package cancel ND-900001;ERROR package dispatch AG-NOEXISTE;ERROR agency tree AG-NOEXISTE;ERROR report status: estado invalido;ERROR save no implementado;ERROR load no implementado")
 endif()
 
 # -----------------------------------------------------------------------------
