@@ -48,6 +48,16 @@ bool ClientIndex::remove(const std::string& nationalId)
     return !nationalId.empty() && index_.remove(nationalId);
 }
 
+Designar::DynArray<Client> ClientIndex::all() const
+{
+    Designar::DynArray<Client> out;
+    for (auto it = index_.begin(); it != index_.end(); ++it)
+    {
+        out.append(Designar::value(*it));
+    }
+    return out;
+}
+
 std::size_t ClientIndex::size() const
 {
     return static_cast<std::size_t>(index_.size());
