@@ -87,6 +87,7 @@ else()
 endif()
 
 add_library(nodedispatch_core STATIC
+    src/reports.cpp
     src/audit_log.cpp
     src/node_dispatch.cpp
     src/client_index.cpp
@@ -136,6 +137,7 @@ if(BUILD_TESTING)
         tests/dispatch_cmp_test.cpp
         tests/dispatch_queue_test.cpp
         tests/doctest_main.cpp
+        tests/reports_test.cpp
         tests/e2e_test.cpp
         tests/facade_test.cpp
         tests/fachada_estados_test.cpp
