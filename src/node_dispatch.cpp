@@ -580,6 +580,7 @@ bool NodeDispatch::load(const std::string& path)
     Designar::DynArray<PackageEvent> eventData;
 
     Designar::HashMap<std::string, int> agencyIds;
+    std::size_t rootCount = 0;
     Designar::HashMap<std::string, int> clientIds;
     Designar::HashMap<std::string, int> packageIds;
 
@@ -626,6 +627,11 @@ bool NodeDispatch::load(const std::string& path)
             if (!parentId.empty() && agencyIds.search(parentId) == nullptr)
             {
                 return false; // padre debe aparecer antes
+            }
+
+            if (parentId.empty())
+            {
+                ++rootCount;
             }
 
             agencyData.append(agency);
@@ -742,6 +748,14 @@ bool NodeDispatch::load(const std::string& path)
         {
             return false; // etiqueta desconocida
         }
+    }
+
+    // Un arbol tiene una sola raiz. Sin esta comprobacion, la segunda agencia
+    // raiz hacia fallar addAgency a mitad de la aplicacion y el estado quedaba
+    // a medias, que es justo lo que load() promete no hacer (issue #42).
+    if (agencyData.size() > 0 && rootCount != 1)
+    {
+        return false;
     }
 
     // Validado todo, se aplica: el estado anterior se descarta.
