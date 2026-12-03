@@ -118,7 +118,7 @@ Modo guion (transcript reproducible, el que usa CTest):
 `cli_demo` recorre el flujo completo: clientes, jerarquía de agencias, paquete
 prepago entregado, paquete COD bloqueado hasta pago, recargo a domicilio y
 reportes. `cli_edge_cases` añade los rechazos del contrato, tokens inválidos,
-transiciones ilegales y los stubs de persistencia (`save`/`load`, pendiente S4).
+transiciones ilegales y el round-trip de persistencia (`save`/`load`).
 
 Órdenes principales:
 
@@ -130,7 +130,7 @@ package register <codigo> <agencia> <remitente> <destinatario> \
 package track|pay|status|cancel <codigo> ...
 package dispatch <agencia>
 report revenue | status <ESTADO> | agency <agencia>
-save <ruta> / load <ruta>               # pendiente S4
+save <ruta> / load <ruta>               # formato ND1
 ```
 
 Pruebas relacionadas:

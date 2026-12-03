@@ -1,7 +1,8 @@
 # Guion de regresion de la CLI (S3.11).
 # Lo ejecuta CTest como `cli_edge_cases`. Comprueba normalizacion de pago,
-# rechazos del contrato de registro, transiciones invalidas y stubs de S4.
-# La salida esperada se fija con PASS_REGULAR_EXPRESSION en CMakeLists.txt.
+# rechazos del contrato de registro, transiciones invalidas y persistencia (S4.2).
+# La salida esperada esta en scripts/cli_edge_cases.expected y se compara
+# completa, en orden, con scripts/check_cli_output.cmake.
 
 # --- Base: estas ordenes deben terminar en OK ---
 client add V-1 Ana Perez
@@ -38,8 +39,17 @@ agency tree AG-NOEXISTE
 report status INVALido
 report agency AG-NOEXISTE
 
-# --- Persistencia: contrato presente, implementacion pendiente S4 ---
-save /tmp/nodedispatch-edge.nd1
-load /tmp/nodedispatch-edge.nd1
+# --- Persistencia (S4.2): save, load y archivo inexistente ---
+# Rutas relativas: CTest ejecuta el test en el directorio de build, asi que el
+# mismo guion vale en Linux, macOS y Windows (donde /tmp no existe).
+# El save toma la foto con ND-900002 aun en REGISTERED; el cancel posterior y el
+# load de vuelta prueban que la carga restaura el estado guardado.
+save cli_edge_cases.nd1
+package cancel ND-900002
+package track ND-900002
+load cli_edge_cases.nd1
+package track ND-900002
+report revenue
+load cli_edge_cases-noexiste.nd1
 
 quit
