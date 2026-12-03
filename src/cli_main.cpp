@@ -177,7 +177,7 @@ void printPackage(std::ostream& out, const Package& package)
         << " estado=" << nameOf(package.status)
         << " pago=" << nameOf(package.paymentStatus)
         << " agencia=" << package.targetAgencyId
-        << " totalCents=" << (package.baseCents + package.deliverySurchargeCents)
+        << " totalCents=" << totalCents(package)
         << '\n';
 }
 

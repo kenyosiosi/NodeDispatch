@@ -359,7 +359,7 @@ struct PackageEvent {
 | `REGISTERED` | `RETURNED` | Cancelación antes del envío. |
 | `IN_TRANSIT` | `AT_LOCAL_AGENCY` | Llega a la agencia destino. |
 | `AT_LOCAL_AGENCY` | `OUT_FOR_DELIVERY` | Solo si `deliveryMethod == HOME_DELIVERY`. |
-| `AT_LOCAL_AGENCY` | `DELIVERED` | Retiro en agencia y pago válido. |
+| `AT_LOCAL_AGENCY` | `DELIVERED` | Pago válido. Cubre el retiro en agencia y también la entrega a domicilio sin pasar por `OUT_FOR_DELIVERY`; el método de entrega solo cambia el recargo (5.2). |
 | `OUT_FOR_DELIVERY` | `DELIVERED` | Pago válido (ver 5.2). |
 | `OUT_FOR_DELIVERY` | `RETURNED` | Destinatario ausente. |
 | `AT_LOCAL_AGENCY` | `RETURNED` | Pago fallido o vencimiento de retiro. |
@@ -373,7 +373,7 @@ stateDiagram-v2
     REGISTERED --> RETURNED: cancelacion
     IN_TRANSIT --> AT_LOCAL_AGENCY: llega a la agencia destino
     AT_LOCAL_AGENCY --> OUT_FOR_DELIVERY: solo HOME_DELIVERY
-    AT_LOCAL_AGENCY --> DELIVERED: retiro en agencia y pago valido
+    AT_LOCAL_AGENCY --> DELIVERED: pago valido (retiro o domicilio)
     OUT_FOR_DELIVERY --> DELIVERED: pago valido
     OUT_FOR_DELIVERY --> RETURNED: destinatario ausente
     AT_LOCAL_AGENCY --> RETURNED: pago fallido o vencimiento
@@ -384,6 +384,13 @@ stateDiagram-v2
 La tabla y el diagrama son la misma regla: `canTransition(from, to, paymentStatus,
 deliveryMethod)` en `TrackingEngine`, que es lo que aplica `updateStatus` y lo que
 usa la fachada al despachar.
+
+La tabla tiene **ocho filas** y el código acepta **nueve** combinaciones. La novena es
+`AT_LOCAL_AGENCY → DELIVERED` con `HOME_DELIVERY`: la tabla no la distingue porque la
+condición es la misma (pago válido) y el método de entrega ya tiene su propio efecto
+en el recargo. Entregar a domicilio sin pasar por `OUT_FOR_DELIVERY` es un atajo
+permitido, no el camino normal; el camino normal es `AT_LOCAL_AGENCY →
+OUT_FOR_DELIVERY → DELIVERED`.
 
 ### 5.2 Reglas Financieras
 
@@ -442,13 +449,15 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
   - `findAgency(id)`: busca en el índice y devuelve una copia del `Agency`.
   - `listDescendants(id)`: recorrido DFS con `for_each_child` o BFS con
     `Designar::ListQueue`.
-  - `destroy()`: llama a `MTreeNode<Agency>::destroy_tree(root)` y limpia el índice.
+  - `clear()`: destruye el árbol con `MTreeNode<Agency>::destroy_tree(root)` y vacía el
+    índice de búsqueda. Es el nombre que expone `GeographicHierarchy`.
 - **Limitación conocida:** `MTreeNode` solo expone `remove_first_child` y
   `remove_last_child`; no hay eliminación arbitraria de un hijo intermedio. Para el
   MVP la jerarquía es de solo inserción; si se necesita eliminar, se restringe a
   hojas o se reconstruye el subárbol.
-- **RAII:** una clase `AgencyTree` envuelve el nodo raíz y libera la memoria en su
-  destructor para evitar fugas.
+- **Sin clase envolvente:** no existe una clase `AgencyTree`. `GeographicHierarchy`
+  guarda el nodo raíz y llama a `destroy_tree` en su destructor y en `clear()`, que es
+  lo que evita la fuga.
 
 ### 6.2 TrackingEngine
 
@@ -561,8 +570,11 @@ public:
 ```
 
 **Política de errores:** la API pública no lanza excepciones de negocio. Devuelve
-`bool` o `std::optional`. Las excepciones de DeSiGNAR (por ejemplo, `find` sobre una
-clave inexistente) se capturan en la fachada y se traducen a un resultado seguro.
+`bool` o `std::optional`. No hay `try/catch` en la fachada porque las operaciones de
+DeSiGNAR que se usan (`insert`, `search`, `remove`) **no lanzan** ante una clave
+ausente: devuelven `nullptr` o un valor por defecto, y el dominio traduce eso a
+`OperationResult`. Si una operación lanzara por falta de memoria, la excepción
+propagaría: no se promete lo que no está implementado.
 
 Los códigos de error son `OperationResult` (SDD 4.1). Para mensajes de usuario
 estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
@@ -679,7 +691,7 @@ FetchContent_Declare(Designar
     GIT_TAG        v4.0.1)
 FetchContent_MakeAvailable(Designar)
 
-target_link_libraries(nodedispatch PRIVATE Designar::Designar)
+target_link_libraries(nodedispatch_core PUBLIC Designar::Designar)
 ```
 
 - **Licencia:** DeSiGNAR es MIT; se conserva la atribución.
@@ -708,7 +720,7 @@ target_link_libraries(nodedispatch PRIVATE Designar::Designar)
 
 | Semana | Foco | Entregable |
 | :--- | :--- | :--- |
-| **1** | CMake + DeSiGNAR, modelos, `AgencyTree`, `TrackingEngine`, esqueleto CLI | Agregar agencias; registrar y rastrear paquetes |
+| **1** | CMake + DeSiGNAR, modelos, `GeographicHierarchy`, `TrackingEngine`, esqueleto CLI | Agregar agencias; registrar y rastrear paquetes |
 | **2** | Inventario RB, máquina de estados, pagos, `DynHeap` con lazy deletion | Pagar, despachar y cambiar estado |
 | **3** | Reportes, snapshot, integración, suite de pruebas | Flujo completo + persistencia |
 | **4** | Hardening, documentación, benchmarks, presentación, colchón | Demo final + SDD v1.1 + README |
