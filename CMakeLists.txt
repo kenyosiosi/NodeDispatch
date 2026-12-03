@@ -146,6 +146,7 @@ if(BUILD_TESTING)
         tests/fachada_estados_test.cpp
         tests/finanzas_test.cpp
         tests/framework_test.cpp
+        tests/gui_model_test.cpp
         tests/hierarchy_test.cpp
         tests/inventory_test.cpp
         tests/node_dispatch_test.cpp
@@ -155,7 +156,7 @@ if(BUILD_TESTING)
         tests/transitions_test.cpp
         tests/types_test.cpp)
     target_link_libraries(nodedispatch_tests PRIVATE
-        nodedispatch_core nodedispatch_warnings doctest::doctest)
+        nodedispatch_gui_model nodedispatch_core nodedispatch_warnings doctest::doctest)
 
     # Un caso de CTest por cada TEST_CASE, con el prefijo "unit.".
     include("${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake")
@@ -167,6 +168,19 @@ if(BUILD_TESTING)
     add_test(NAME smoke_test COMMAND smoke_test)
 
 endif()
+
+# -----------------------------------------------------------------------------
+# Modelo de presentacion (S4.1): logica pura sin SFML, testeable con doctest.
+# Se compila SIEMPRE (fuera de BUILD_SFML) para que los tests del modelo
+# corran en el pipeline principal (build-and-test).
+# -----------------------------------------------------------------------------
+add_library(nodedispatch_gui_model STATIC
+    demo/gui_model.cpp)
+target_include_directories(nodedispatch_gui_model PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/demo>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_compile_features(nodedispatch_gui_model PUBLIC cxx_std_17)
+target_link_libraries(nodedispatch_gui_model PRIVATE nodedispatch_core nodedispatch_warnings)
 
 # -----------------------------------------------------------------------------
 # CLI (S3.11): presentacion obligatoria del MVP (SDD 6.7).
@@ -202,6 +216,6 @@ endif()
 if(BUILD_SFML)
     add_executable(nodedispatch_gui demo/sfml_demo.cpp)
     target_link_libraries(nodedispatch_gui PRIVATE
-        nodedispatch_core nodedispatch_warnings
+        nodedispatch_gui_model nodedispatch_core nodedispatch_warnings
         sfml-graphics sfml-window sfml-system)
 endif()
