@@ -200,3 +200,30 @@ TEST_CASE("archivo inexistente y version desconocida se rechazan (S4.2)")
 }
 
 } // TEST_SUITE
+
+TEST_CASE("load rechaza dos agencias raiz y no deja estado parcial (issue #42)")
+{
+    const std::string path = "nodedispatch_snapshot_dos_raices.nd1";
+
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "ND1\n";
+        out << "AGENCY|\"AG-A\"|\"A\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "AGENCY|\"AG-B\"|\"B\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+    }
+
+    NodeDispatch app;
+    Agency previa;
+    previa.id = "AG-PREVIA";
+    previa.name = "Previa";
+    REQUIRE(app.addAgency(previa, ""));
+
+    CHECK(app.load(path) == false);
+
+    // El estado anterior sigue intacto: ni se vacio ni quedo a medias.
+    CHECK(app.findAgency("AG-PREVIA").has_value());
+    CHECK(app.findAgency("AG-A").has_value() == false);
+    CHECK(app.findAgency("AG-B").has_value() == false);
+
+    std::remove(path.c_str());
+}
