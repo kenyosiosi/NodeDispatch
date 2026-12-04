@@ -238,10 +238,10 @@ int main() {
     md << "## Metodología\n\n";
     md << "1. **Datos:** enteros `0..n-1` barajados (Fisher-Yates) para insert; consultas aleatorias uniformes en el mismo rango para search.\n";
     md << "2. **Repeticiones:** " << reps << " corridas independientes por tamaño; cada corrida construye la estructura desde cero.\n";
-    md << "3. **Mediana:** elimina outliers de GC/jitter del SO; no se usa media.\n";
-    md << "4. **Compilación:** `cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=\"-O2 -march=native\"`;\n";
+    md << "3. **Mediana:** reduce el efecto de outliers del planificador y del SO; no se usa media.\n";
+    md << "4. **Compilación:** build Release; el target añade `-O2 -march=native` en GCC/Clang.\n";
     md << "   `cmake --build build-rel --parallel`.\n";
-    md << "5. **Entorno:** una sola hebra, sin sanitizers, CPU en *performance* governor si está disponible.\n";
+    md << "5. **Entorno:** una sola hebra, sin sanitizers; no se fija el governor de CPU ni se aísla el núcleo.\n";
     md << "6. **Qué no se mide:** `search` en Heap (no existe), `remove` en Tree/HashMap, iteración, memoria.\n\n";
 
     md << "## Resumen comparativo (insert + search/extract combinado)\n\n";
