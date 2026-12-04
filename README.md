@@ -121,8 +121,8 @@ El smoke test S1.0 (`smoke_test`) se mantiene como caso independiente de CTest.
 ### 🎮 Demo SFML (S3.10, opcional)
 
 La demo grafica requiere SFML 2.6.x. Con `BUILD_SFML=ON` se compila el target
-`nodedispatch_gui` (3 pantallas: Registrar / Rastrear / Despachar; navegacion
-1/2/3 o Tab, ESC).
+`nodedispatch_gui` (4 pantallas: Registrar / Rastrear / Despachar / Reportes;
+navegacion F1-F4 o Tab, ESC).
 
 **Dependencias del sistema (Ubuntu/Debian):**
 

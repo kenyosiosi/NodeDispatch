@@ -8,6 +8,7 @@
 #include "nodedispatch/agency.hpp"
 #include "nodedispatch/client.hpp"
 #include "nodedispatch/package.hpp"
+#include "nodedispatch/reports.hpp"
 #include "nodedispatch/types.hpp"
 
 #include <array>
@@ -235,13 +236,25 @@ std::string GuiModel::statusReport() const {
 }
 
 std::string GuiModel::agencyReport(const std::string& agencyId) const {
-    const Designar::DynArray<Package> pkgs = app_->packagesAtAgency(agencyId);
+    // `packagesAtAgency` devuelve solo el inventario (lo que está físicamente
+    // en la agencia); un paquete entregado sale de ahí y el conteo quedaría
+    // siempre en 0. El total histórico y los entregados salen del reporte por
+    // agencia de la fachada, que recorre todos los estados.
+    const Reports reports(*app_);
+    const Designar::DynArray<AgencyTotals> totals = reports.byAgency();
+
+    std::size_t total = 0;
     std::size_t delivered = 0;
-    for (std::size_t i = 0; i < pkgs.size(); ++i) {
-        if (pkgs[i].status == PackageStatus::DELIVERED) ++delivered;
+    for (std::size_t i = 0; i < totals.size(); ++i) {
+        if (totals[i].agencyId == agencyId) {
+            total = totals[i].packages;
+            delivered = totals[i].delivered;
+            break;
+        }
     }
+
     std::ostringstream out;
-    out << "agencia=" << agencyId << " total=" << pkgs.size() << " entregados=" << delivered;
+    out << "agencia=" << agencyId << " total=" << total << " entregados=" << delivered;
     return out.str();
 }
 

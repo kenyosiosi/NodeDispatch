@@ -96,8 +96,33 @@ TEST_CASE("gui_model reportes cuadran (S4.1)")
     CHECK(st.find("REGISTERED=1") != std::string::npos);
     CHECK(st.find("AT_LOCAL_AGENCY=2") != std::string::npos);
 
-    // Inventario de la agencia: solo los que ya estan fisicamente alli.
+    // Reporte por agencia: total histórico (incluye los REGISTERED dirigidos a
+    // ella) y entregados, no solo el inventario físico.
+    const std::string ag = model.agencyReport("AG-CCS-CH");
+    CHECK(ag.find("total=3") != std::string::npos);
+    CHECK(ag.find("entregados=0") != std::string::npos);
+}
+
+TEST_CASE("gui_model agencyReport cuenta entregados tras despachar (S4.1)")
+{
+    nodedispatch::GuiModel model;
+    // Antes de despachar: 2 paquetes dirigidos a AG-CCS-CH, ninguno entregado.
+    CHECK(model.agencyReport("AG-CCS-CH").find("total=2") != std::string::npos);
+    CHECK(model.agencyReport("AG-CCS-CH").find("entregados=0") != std::string::npos);
+
+    // El EXPRESS PREPAID se entrega: sale del inventario pero sigue contando.
+    const std::string d = model.dispatch("AG-CCS-CH");
+    CHECK(d.find("estado=DELIVERED") != std::string::npos);
+
     const std::string ag = model.agencyReport("AG-CCS-CH");
     CHECK(ag.find("total=2") != std::string::npos);
+    CHECK(ag.find("entregados=1") != std::string::npos);
+}
+
+TEST_CASE("gui_model agencyReport de agencia sin paquetes da cero (S4.1)")
+{
+    nodedispatch::GuiModel model;
+    const std::string ag = model.agencyReport("AG-VAL");
+    CHECK(ag.find("total=0") != std::string::npos);
     CHECK(ag.find("entregados=0") != std::string::npos);
 }

@@ -153,9 +153,10 @@ cmake --build build-sfml --target nodedispatch_gui --parallel 4
 ./build-sfml/nodedispatch_gui
 ```
 
-Teclas: `1` Registrar, `2` Rastrear, `3` Despachar, `Tab` cicla, `ESC` sale.
-La pantalla Despachar dibuja la jerarquía real. Los formularios están en estado
-vacío (pendiente de conectar a la fachada).
+Teclas: `F1` Registrar, `F2` Rastrear, `F3` Despachar, `F4` Reportes,
+`Tab` cicla campos (o pantallas), `Enter` envía y `ESC` sale.
+La pantalla Despachar dibuja la jerarquía real. Los formularios escriben en la
+fachada: Registrar y Rastrear devuelven los mensajes de la propia fachada.
 
 Aviso: la fuente TTF se busca en rutas de Linux (`/usr/share/fonts/...`). En
 Windows/macOS la ventana abre pero el texto no se dibuja; es una mejora pendiente,
