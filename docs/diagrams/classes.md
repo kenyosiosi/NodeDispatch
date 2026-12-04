@@ -245,7 +245,7 @@ classDiagram
     }
 
     class Reports {
-        -NodeDispatch app_
+        -NodeDispatch& app_
         +countByStatus(status) size_t
         +byAgency() DynArray
         +revenueCents() int64
@@ -336,7 +336,7 @@ classDiagram
 
     AuditLog "1" *-- "1" DLList
 
-    Reports ..> NodeDispatch : solo lectura
+    Reports "0..*" o-- "1" NodeDispatch : solo lectura (referencia)
     Reports ..> AgencyTotals : produce
 
     TrackingEngine ..> DynArray : copias de retorno
