@@ -219,3 +219,14 @@ if(BUILD_SFML)
         nodedispatch_gui_model nodedispatch_core nodedispatch_warnings
         sfml-graphics sfml-window sfml-system)
 endif()
+
+# -----------------------------------------------------------------------------
+# Benchmarks (S4.4): mide insert/search en estructuras DeSiGNAR.
+# Se compila siempre; se ejecuta manualmente con build Release.
+# -----------------------------------------------------------------------------
+add_executable(nodedispatch_benchmarks benchmarks/benchmarks.cpp)
+target_link_libraries(nodedispatch_benchmarks PRIVATE Designar::Designar)
+target_compile_features(nodedispatch_benchmarks PRIVATE cxx_std_17)
+target_compile_options(nodedispatch_benchmarks PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-O2 -march=native>
+    $<$<CXX_COMPILER_ID:MSVC>:/O2 /arch:AVX2>)
