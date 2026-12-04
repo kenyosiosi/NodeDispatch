@@ -227,6 +227,9 @@ endif()
 add_executable(nodedispatch_benchmarks benchmarks/benchmarks.cpp)
 target_link_libraries(nodedispatch_benchmarks PRIVATE Designar::Designar)
 target_compile_features(nodedispatch_benchmarks PRIVATE cxx_std_17)
+# Solo en Release: en Debug MSVC usa /RTC1, que es incompatible con /O2.
+# Los benchmarks se reportan con build Release; el resto de configuraciones
+# compila el target sin forzar optimizacion.
 target_compile_options(nodedispatch_benchmarks PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-O2 -march=native>
-    $<$<CXX_COMPILER_ID:MSVC>:/O2 /arch:AVX2>)
+    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-O2>
+    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-march=native>)

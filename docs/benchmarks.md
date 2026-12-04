@@ -9,25 +9,25 @@ Semilla fija: `42`. Máquina: Linux x86_64 / GCC 15.2.0.
 
 | Estructura | n | insert (µs) | search (µs) |
 |------------|---|-------------|-------------|
-| RbTree         |    100 |         8.50 |         2.90 |
-| RbTree         |   1000 |       126.10 |        47.60 |
-| RbTree         |  10000 |      2007.60 |      1041.30 |
+| RbTree         |    100 |         7.30 |         1.50 |
+| RbTree         |   1000 |       124.20 |        47.10 |
+| RbTree         |  10000 |      1978.10 |      1054.20 |
 
 ## HashMap (Designar::OpenAddressingHashTable<int>) — insert + search
 
 | Estructura | n | insert (µs) | search (µs) |
 |------------|---|-------------|-------------|
-| OpenAddrHash   |    100 |         3.00 |         0.90 |
-| OpenAddrHash   |   1000 |        31.40 |        13.10 |
-| OpenAddrHash   |  10000 |       459.10 |       153.30 |
+| OpenAddrHash   |    100 |         2.70 |         1.00 |
+| OpenAddrHash   |   1000 |        29.60 |        12.00 |
+| OpenAddrHash   |  10000 |       354.60 |       152.90 |
 
 ## DynHeap (Designar::DynHeap<int>) — insert + top/pop
 
 | Estructura | n | insert (µs) | extract (µs) |
 |------------|---|-------------|----------------|
 | DynHeap        |    100 |         0.70 |         1.40 |
-| DynHeap        |   1000 |        11.30 |        54.00 |
-| DynHeap        |  10000 |       157.00 |       861.50 |
+| DynHeap        |   1000 |        10.50 |        51.90 |
+| DynHeap        |  10000 |       153.00 |       790.50 |
 
 ## Metodología
 
@@ -43,9 +43,9 @@ Semilla fija: `42`. Máquina: Linux x86_64 / GCC 15.2.0.
 
 | n | RbTree insert+search | OpenAddrHash insert+search | DynHeap insert+extract |
 |---|---------------------|----------------------------|------------------------|
-| 100 | 11.40 | 3.90 | 2.10 |
-| 1000 | 173.70 | 44.50 | 65.30 |
-| 10000 | 3048.90 | 612.40 | 1018.50 |
+| 100 | 8.80 | 3.70 | 2.10 |
+| 1000 | 171.30 | 41.60 | 62.40 |
+| 10000 | 3032.30 | 507.50 | 943.50 |
 
 ---
 *Generado automáticamente por `benchmarks/benchmarks.cpp` (S4.4).*
