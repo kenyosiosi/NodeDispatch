@@ -520,9 +520,14 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
 - **CLI (obligatoria para la demo):** menú de comandos
   (`agency add`, `agency tree`, `package register`, `package track`,
   `package pay`, `package dispatch`, `report`, `save`, `load`).
-- **SFML (opcional):** ventana simple que dibuja el árbol de agencias y el estado
-  de los paquetes. Consume la misma fachada; no accede a las estructuras internas.
-  Si el tiempo aprieta, la demo por CLI es suficiente.
+- **SFML (opcional, implementada en S4.1):** cuatro pantallas (Registrar,
+  Rastrear, Despachar y Reportes) que dibujan el árbol de agencias y el estado de
+  los paquetes. Toda la lógica vive en `demo/gui_model.{hpp,cpp}`, que consume la
+  misma fachada y no accede a las estructuras internas; `demo/sfml_demo.cpp` solo
+  dibuja. El modelo se prueba con doctest (`tests/gui_model_test.cpp`) y se
+  compila aunque `BUILD_SFML=OFF`, así que `include/` y `src/` siguen sin
+  depender de SFML. La demo es Linux-only (rutas de fuentes TTF); la CLI sigue
+  siendo la presentación obligatoria.
 
 ---
 
