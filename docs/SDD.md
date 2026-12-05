@@ -438,6 +438,11 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
 
 ## 6. Diseño Detallado por Módulo
 
+El diagrama de clases y de las estructuras de DeSiGNAR usadas está en
+[`docs/diagrams/classes.md`](diagrams/classes.md) (fuente Mermaid:
+[`classes.mmd`](diagrams/classes.mmd)). Resume la composición de la fachada, las
+relaciones del dominio y qué estructura de DeSiGNAR respalda cada módulo.
+
 ### 6.1 GeographicHierarchy
 
 - **Estructura:** `Designar::MTreeNode<Agency>` para el árbol y
