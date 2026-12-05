@@ -87,10 +87,15 @@ Estas no se negocian; si un cambio las rompe, el cambio está mal.
 
 ## 5. Flujo de trabajo (GitFlow)
 
-- Ramas: `feature/<id>-<slug>` desde `development`; `fix/<id>-<slug>` para bugs.
+- Ramas desde `development`: `feature/<id>-<slug>` para funcionalidad,
+  `fix/<id>-<slug>` para bugs, `docs/<id>-<slug>` para documentación y
+  `chore/<id>-<slug>` para infraestructura, pruebas y build.
 - Todo entra por **PR a `development`** con **merge commit** (nunca squash).
 - Un PR = una tarjeta del tablero. Título: `tipo(alcance): mensaje (Sx.y)`.
 - Tipos de commit: `feat`, `fix`, `test`, `docs`, `build`, `refactor`, `chore`.
+- Checks obligatorios en cada PR: `build-and-test` (incluye
+  `scripts/check_domain.sh`), `build-gui (SFML)` y `cross-platform` para
+  `ubuntu-24.04`, `macos-15` y `windows-2022`.
 - `development -> main` solo en el cierre, con tag anotado (`v1.0`).
 - Un PR abierto más de 48 h sin revisión es un bloqueo: avisa en la tarjeta.
 
@@ -101,6 +106,8 @@ Una tarea no está terminada hasta que:
 - [ ] `cmake --build build` no emite warnings en `include/` ni en `src/`
       (los de `_deps/` son de terceros y se ignoran).
 - [ ] `ctest` está verde y hay al menos un caso nuevo que falla sin el cambio.
+- [ ] `bash scripts/check_domain.sh` pasa (el CI lo ejecuta dentro de
+      `build-and-test`).
 - [ ] Si toca memoria: ASan/UBSan limpio.
 - [ ] Si cambió una firma pública: `docs/SDD.md` actualizado en el mismo PR.
 - [ ] La tarjeta del tablero enlaza el PR o el commit.

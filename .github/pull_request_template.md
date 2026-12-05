@@ -13,7 +13,8 @@
 
 - [ ] `cmake --build build` sin warnings en `include/` ni en `src/`
 - [ ] `ctest --test-dir build --output-on-failure` verde
-- [ ] `bash scripts/check_domain.sh` OK (solo si toca `include/` o `src/` y el script ya existe en `development`)
+- [ ] `bash scripts/check_domain.sh` OK (el CI lo ejecuta dentro de `build-and-test`)
+- [ ] CI completa en verde: `build-and-test`, `build-gui (SFML)` y `cross-platform` (Linux, macOS y Windows)
 - [ ] ASan/UBSan limpio (solo si toca memoria)
 - [ ] `docs/SDD.md` actualizado (solo si cambio una firma publica)
 
