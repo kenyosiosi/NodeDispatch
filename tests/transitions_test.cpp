@@ -119,4 +119,42 @@ TEST_CASE("updateStatus usa exactamente la misma regla (S3.3)")
     CHECK(engine.updateStatus("ND-1", PackageStatus::DELIVERED) == OperationResult::OK);
 }
 
+TEST_CASE("updateStatus y updatePaymentStatus avanzan updatedAt (S1.5)")
+{
+    TrackingEngine engine;
+
+    Package package;
+    package.trackingCode = "ND-1";
+    package.senderId = "V-1";
+    package.receiverId = "V-2";
+    package.targetAgencyId = "AG-CCS";
+    package.weightKg = 1.0;
+    package.baseCents = 1000;
+    package.paymentType = PaymentType::CASH_ON_DELIVERY;
+    package.paymentStatus = PaymentStatus::PENDING;
+    package.deliveryMethod = DeliveryMethod::AGENCY_PICKUP;
+    package.status = PackageStatus::AT_LOCAL_AGENCY;
+    package.createdAt = 100;
+    package.updatedAt = 100;
+    REQUIRE(engine.add(package) == OperationResult::OK);
+
+    REQUIRE(engine.updatePaymentStatus("ND-1", PaymentStatus::PAID, 200) ==
+            OperationResult::OK);
+    CHECK(engine.find("ND-1")->updatedAt == 200);
+
+    REQUIRE(engine.updateStatus("ND-1", PackageStatus::DELIVERED, 300) ==
+            OperationResult::OK);
+    CHECK(engine.find("ND-1")->updatedAt == 300);
+
+    // Sin reloj explicito no se toca la marca: las pruebas del modulo siguen
+    // siendo deterministas.
+    Package sinReloj = package;
+    sinReloj.trackingCode = "ND-2";
+    sinReloj.updatedAt = 100;
+    REQUIRE(engine.add(sinReloj) == OperationResult::OK);
+    REQUIRE(engine.updatePaymentStatus("ND-2", PaymentStatus::PAID) ==
+            OperationResult::OK);
+    CHECK(engine.find("ND-2")->updatedAt == 100);
+}
+
 } // TEST_SUITE

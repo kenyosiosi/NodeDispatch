@@ -17,7 +17,8 @@
 // de alpha = 0.75).
 //
 // El motor no consulta el reloj: `updatedAt` lo fija quien llama (la fachada),
-// para que las pruebas sean deterministas.
+// para que las pruebas sean deterministas. `now` es 0 por defecto: las llamadas
+// que no lo pasan (pruebas del modulo) no tocan la marca.
 // -----------------------------------------------------------------------------
 
 #include <cstddef>
@@ -52,13 +53,15 @@ public:
     // las transiciones no listadas se rechazan con INVALID_STATE, y DELIVERED
     // exige pago valido cuando el tipo es CASH_ON_DELIVERY.
     OperationResult updateStatus(const std::string& trackingCode,
-                                 PackageStatus status);
+                                 PackageStatus status,
+                                 std::int64_t now = 0);
 
     // El SDD no restringe las transiciones de pago mas alla de la regla de
     // entrega; aqui solo se impide tocar un paquete ya entregado o devuelto.
     // Repetir el valor actual es idempotente (OK).
     OperationResult updatePaymentStatus(const std::string& trackingCode,
-                                        PaymentStatus status);
+                                        PaymentStatus status,
+                                        std::int64_t now = 0);
 
     // --- Mantenimiento --------------------------------------------------------
     bool remove(const std::string& trackingCode);

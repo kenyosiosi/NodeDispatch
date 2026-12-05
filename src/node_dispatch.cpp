@@ -275,7 +275,8 @@ std::optional<Package> NodeDispatch::trackPackage(const std::string& trackingCod
 bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
                                        PaymentStatus status)
 {
-    if (packages_.updatePaymentStatus(trackingCode, status) != OperationResult::OK)
+    if (packages_.updatePaymentStatus(trackingCode, status, nowSeconds()) !=
+        OperationResult::OK)
     {
         return false;
     }
@@ -294,7 +295,8 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
 bool NodeDispatch::updatePackageStatus(const std::string& trackingCode,
                                        PackageStatus status)
 {
-    if (packages_.updateStatus(trackingCode, status) != OperationResult::OK)
+    if (packages_.updateStatus(trackingCode, status, nowSeconds()) !=
+        OperationResult::OK)
     {
         return false;
     }
@@ -362,7 +364,8 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
                 ? PackageStatus::OUT_FOR_DELIVERY
                 : PackageStatus::DELIVERED;
 
-        if (packages_.updateStatus(entry->trackingCode, next) != OperationResult::OK)
+        if (packages_.updateStatus(entry->trackingCode, next, nowSeconds()) !=
+            OperationResult::OK)
         {
             skipped.append(*entry); // sigue elegible cuando se cobre
             continue;

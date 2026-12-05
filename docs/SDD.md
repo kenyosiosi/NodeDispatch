@@ -473,7 +473,8 @@ relaciones del dominio y qué estructura de DeSiGNAR respalda cada módulo.
   - `track(code)`: devuelve `std::optional<Package>` (copia), nunca un puntero
     interno.
   - `updatePayment`, `updateStatus`: buscan el paquete, validan la transición y
-    modifican el valor.
+    modifican el valor. Reciben `now` (0 por defecto) y, si viene distinto de 0,
+    actualizan `updatedAt`; el motor nunca consulta el reloj.
 - **Rehashing:** automático en DeSiGNAR al superar $\alpha = 0.75$. No se
   implementa rehashing propio.
 
