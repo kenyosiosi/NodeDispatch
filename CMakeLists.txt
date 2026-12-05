@@ -219,3 +219,17 @@ if(BUILD_SFML)
         nodedispatch_gui_model nodedispatch_core nodedispatch_warnings
         sfml-graphics sfml-window sfml-system)
 endif()
+
+# -----------------------------------------------------------------------------
+# Benchmarks (S4.4): mide insert/search en estructuras DeSiGNAR.
+# Se compila siempre; se ejecuta manualmente con build Release.
+# -----------------------------------------------------------------------------
+add_executable(nodedispatch_benchmarks benchmarks/benchmarks.cpp)
+target_link_libraries(nodedispatch_benchmarks PRIVATE Designar::Designar)
+target_compile_features(nodedispatch_benchmarks PRIVATE cxx_std_17)
+# Solo en Release: en Debug MSVC usa /RTC1, que es incompatible con /O2.
+# Los benchmarks se reportan con build Release; el resto de configuraciones
+# compila el target sin forzar optimizacion.
+target_compile_options(nodedispatch_benchmarks PRIVATE
+    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-O2>
+    $<$<AND:$<CONFIG:Release>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-march=native>)
