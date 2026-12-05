@@ -35,6 +35,8 @@
 #include <string>
 
 #include "nodedispatch/node_dispatch.hpp"
+
+#include "nodedispatch/enum_names.hpp"
 #include "nodedispatch/types.hpp"
 
 namespace {
@@ -144,31 +146,6 @@ bool parsePackageStatus(const std::string& token, PackageStatus& out)
         return true;
     }
     return false;
-}
-
-const char* nameOf(PackageStatus status)
-{
-    switch (status)
-    {
-    case PackageStatus::REGISTERED:        return "REGISTERED";
-    case PackageStatus::IN_TRANSIT:       return "IN_TRANSIT";
-    case PackageStatus::AT_LOCAL_AGENCY:  return "AT_LOCAL_AGENCY";
-    case PackageStatus::OUT_FOR_DELIVERY: return "OUT_FOR_DELIVERY";
-    case PackageStatus::DELIVERED:        return "DELIVERED";
-    case PackageStatus::RETURNED:         return "RETURNED";
-    }
-    return "DESCONOCIDO";
-}
-
-const char* nameOf(PaymentStatus status)
-{
-    switch (status)
-    {
-    case PaymentStatus::PENDING: return "PENDING";
-    case PaymentStatus::PAID:    return "PAID";
-    case PaymentStatus::FAILED:  return "FAILED";
-    }
-    return "DESCONOCIDO";
 }
 
 void printPackage(std::ostream& out, const Package& package)

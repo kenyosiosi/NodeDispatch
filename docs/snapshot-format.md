@@ -133,22 +133,10 @@ el inventario es stock presente, no previsión por destino (SDD §6.3).
 
 ## 5. Política de error
 
-`load()` es **todo o nada**: si una línea falla, no se publica ningún registro y
-el estado previo queda intacto. Se parsea en estructuras temporales y se
-intercambian al final.
-
-Errores que se rechazan, con el número de línea en el mensaje:
-
-| Código | Situación | Efecto |
-| :--- | :--- | :--- |
-| `ND_E_VERSION` | La primera línea no es `ND1`. | No se lee nada. |
-| `ND_E_TAG` | Etiqueta de registro desconocida. | No se lee nada. |
-| `ND_E_FIELDS` | Número de campos distinto del que define §2. | No se lee nada. |
-| `ND_E_NUMBER` | Entero o real mal formado, o fuera de rango de `int64_t`. | No se lee nada. |
-| `ND_E_ENUM` | Valor de enum desconocido. | No se lee nada. |
-| `ND_E_DUP` | Clave repetida (`id`, `nationalId`, `trackingCode`). | No se lee nada. |
-| `ND_E_REF` | Referencia a un registro que aún no existe. | No se lee nada. |
-| `ND_E_INVALID` | `weightKg <= 0`, importe negativo, `DELIVERED` con cobro destino sin pagar. | No se lee nada. |
+`load()` es **todo o nada**: si una línea falla, devuelve `false` sin publicar
+ningún registro y el estado previo queda intacto. Se parsea en estructuras
+temporales y se intercambian al final. El contrato público devuelve `bool`; no
+hay códigos de error ni números de línea que mostrar.
 
 `load()` **limpia el estado** antes de reconstruirlo, pero solo después de que el
 archivo haya pasado la validación completa: así un archivo corrupto no deja el
@@ -165,18 +153,18 @@ sistema a medias.
 3. **Cadena vacía frente a campo ausente.** La raíz de la jerarquía lleva
    `parentId` vacío, escrito `""`. Un campo ausente es un error de número de
    campos, no una cadena vacía: la distinción es deliberada.
-4. **Agencia hija antes que el padre.** Se rechaza con `ND_E_REF` indicando la
-   línea; no se reordena en silencio, porque un archivo desordenado suele delatar
-   una edición manual equivocada.
+4. **Agencia hija antes que el padre.** Se rechaza la línea; no se reordena en
+   silencio, porque un archivo desordenado suele delatar una edición manual
+   equivocada.
 5. **Archivo truncado a mitad de línea.** El último registro puede no terminar en
-   `\n`; se acepta. Pero si la línea está incompleta (menos campos), se rechaza
-   con `ND_E_FIELDS`. El guardado escribe primero en `<archivo>.tmp` y renombra al
-   final, de modo que un corte deja el snapshot anterior intacto.
+   `\n`; se acepta. Pero si la línea está incompleta (menos campos), se rechaza.
+   El guardado escribe primero en `<archivo>.tmp` y renombra al final, de modo
+   que un corte deja el snapshot anterior intacto.
 
 Casos adicionales que la implementación debe cubrir aunque no estén entre los
 cinco: `\r\n` (se normaliza), líneas en blanco (se ignoran), BOM al inicio (se
-rechaza con `ND_E_VERSION` para no adivinar) y `weightKg` con notación
-exponencial (`1.5e-3`, se acepta: sale de la misma biblioteca que lo escribió).
+rechaza para no adivinar) y `weightKg` con notación exponencial (`1.5e-3`, se
+acepta: sale de la misma biblioteca que lo escribió).
 
 ## 7. Ejemplo
 
