@@ -203,15 +203,6 @@ bool NodeDispatch::registerPackage(const Package& pkg)
 {
     Package package = pkg;
 
-    // Codigo vacio: se genera uno con el formato ND-AAAAMMDD-NNNNNN (N2).
-    if (package.trackingCode.empty())
-    {
-        if (codes_.next(nowSeconds(), package.trackingCode) != OperationResult::OK)
-        {
-            return false;
-        }
-    }
-
     if (package.weightKg <= 0.0)
     {
         return false;
@@ -237,6 +228,20 @@ bool NodeDispatch::registerPackage(const Package& pkg)
     if (!agencies_.findAgency(package.targetAgencyId).has_value())
     {
         return false;
+    }
+
+    // Codigo vacio: se genera uno con el formato ND-AAAAMMDD-NNNNNN (N2). Tras
+    // load() el generador no conoce los codigos ya usados, asi que se saltan
+    // los que existan en el engine.
+    if (package.trackingCode.empty())
+    {
+        do
+        {
+            if (codes_.next(nowSeconds(), package.trackingCode) != OperationResult::OK)
+            {
+                return false;
+            }
+        } while (packages_.contains(package.trackingCode));
     }
 
     // Regla del SDD 5.2: el tipo de pago fija el estado inicial del cobro.
