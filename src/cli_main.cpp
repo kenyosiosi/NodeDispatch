@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <locale>
 #include <sstream>
 #include <string>
 
@@ -144,6 +145,16 @@ bool parsePackageStatus(const std::string& token, PackageStatus& out)
         return true;
     }
     return false;
+}
+
+// Lee centavos sin lanzar: std::stoll tumbaba la CLI con una entrada mala y
+// aceptaba prefijos como "12abc".
+bool parseCents(const std::string& text, std::int64_t& out)
+{
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    in >> out;
+    return !in.fail() && in.peek() == std::char_traits<char>::eof();
 }
 
 const char* nameOf(PackageStatus status)
@@ -310,7 +321,11 @@ void cmdPackageRegister(NodeDispatch& app, std::istringstream& rest, std::ostrea
          >> package.senderId >> package.receiverId
          >> baseCents >> paymentToken >> methodToken >> levelToken;
 
-    package.baseCents = std::stoll(baseCents);
+    if (!parseCents(baseCents, package.baseCents))
+    {
+        out << "ERROR package register: importe invalido\n";
+        return;
+    }
 
     if (!parsePaymentType(paymentToken, package.paymentType))
     {
