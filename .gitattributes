@@ -1,0 +1,4 @@
+# Normaliza los finales de linea: el repositorio y el working tree usan LF.
+# Sin esto, editar desde Windows convierte archivos a CRLF y ensucia el diff
+# completo aunque no haya cambios de contenido.
+* text=auto eol=lf

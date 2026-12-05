@@ -34,6 +34,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Las reglas duras del dominio se verifican antes de compilar: si el
+      # chequeo falla, no tiene sentido gastar minutos en la build.
+      - name: Verificar reglas de dominio
+        run: bash scripts/check_domain.sh
+
       - name: Versiones del toolchain
         run: |
           cmake --version
@@ -52,9 +57,11 @@ jobs:
       - name: Probar
         run: ctest --test-dir build --output-on-failure
 
-  # Job opcional con SFML habilitado: compila el target nodedispatch_gui
+  # Job obligatorio con SFML habilitado: compila el target nodedispatch_gui
   # para detectar roturas de la demo grafica (S3.10). Requiere dependencias
   # del sistema que ubuntu-24.04 trae en los paquetes listados abajo.
+  # Su nombre es un check requerido en la proteccion de ramas: si se renombra,
+  # hay que actualizar GitHub igual que con build-and-test.
   build-gui:
     name: build-gui (SFML)
     runs-on: ubuntu-24.04
@@ -87,6 +94,8 @@ jobs:
   # Verificacion de portabilidad: el job de arriba se queda intacto porque su
   # nombre es el check requerido por la proteccion de ramas. Esta matriz anade
   # macOS y Windows (MSVC en los runners de GitHub) sin tocar ese check.
+  # Los tres nombres de la matriz son checks requeridos: si se cambia `os`,
+  # hay que actualizar la proteccion de ramas en GitHub.
   # `shell: bash` funciona en los tres sistemas: Git Bash esta en los runners
   # de Windows, y `--config Debug` / `-C Debug` se ignoran en generadores
   # de una sola configuracion (Makefiles), asi que los comandos son identicos.
