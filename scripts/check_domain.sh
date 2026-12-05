@@ -33,7 +33,7 @@ core_files() {
 scan() {
     local pattern="$1" file
     while IFS= read -r file; do
-        sed -E 's@//.*$@@' "$file" | grep -nE "$pattern" | sed "s@^@$file:@"
+        sed -E 's@//.*$@@' "$file" | grep -nE "$pattern" | awk -v f="$file" '{print f":"$0}'
     done < <(core_files)
 }
 
@@ -63,8 +63,8 @@ if [ -n "$hits" ]; then
 fi
 
 # --- 3. La regla COD debe tener cobertura en tests/ --------------------------
-# Se exige a partir de S3.6. Antes de esa tarjeta se avisa pero no se falla:
-# un chequeo en rojo durante tres semanas se termina ignorando.
+# S3.6 ya esta cerrada: sin cobertura COD el chequeo falla. Antes de esa
+# tarjeta solo avisaba para no dejar el CI en rojo durante tres semanas.
 #
 # Convencion: el caso cuenta solo si esta en un archivo que tiene un TEST_CASE
 # y menciona COD y DELIVERED en codigo (no en un comentario). Asi, un archivo
@@ -83,7 +83,8 @@ while IFS= read -r file; do
 done < <(find tests -type f -name '*.cpp' 2>/dev/null | sort)
 
 if [ "$cod_ok" -eq 0 ]; then
-    echo "PENDIENTE: la regla COD aun no tiene TEST_CASE que la cubra (obligatorio desde S3.6)."
+    echo "FALLA: la regla COD no tiene TEST_CASE que la cubra (obligatorio desde S3.6)."
+    fail=1
 fi
 
 # --- 4. La API publica no lanza excepciones de negocio -----------------------

@@ -89,8 +89,7 @@ Estas no se negocian; si un cambio las rompe, el cambio está mal.
 
 - Ramas desde `development`: `feature/<id>-<slug>` para funcionalidad,
   `fix/<id>-<slug>` para bugs, `docs/<id>-<slug>` para documentación y
-  `chore/<id>-<slug>` para infraestructura. El prefijo debe coincidir con el
-  tipo de commit dominante del PR.
+  `chore/<id>-<slug>` para infraestructura, pruebas y build.
 - Todo entra por **PR a `development`** con **merge commit** (nunca squash).
 - Un PR = una tarjeta del tablero. Título: `tipo(alcance): mensaje (Sx.y)`.
 - Tipos de commit: `feat`, `fix`, `test`, `docs`, `build`, `refactor`, `chore`.
