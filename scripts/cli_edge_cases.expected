@@ -29,6 +29,11 @@ paquete ND-900002 estado=REGISTERED pago=PENDING agencia=AG-CCS-CH totalCents=23
 ERROR package register ND-900001
 > package register ND-900003 AG-CCS-CH V-1 V-2 -1 PREPAID AGENCY
 ERROR package register ND-900003
+> # Importe no numerico: no debe tumbar la CLI (S3.11).
+> package register ND-900010 AG-CCS-CH V-1 V-2 abc PREPAID AGENCY
+ERROR package register: importe invalido
+> package register ND-900011 AG-CCS-CH V-1 V-2 12abc PREPAID AGENCY
+ERROR package register: importe invalido
 > package register ND-900004 AG-NOEXISTE V-1 V-2 100 PREPAID AGENCY
 ERROR package register ND-900004
 > package register ND-900005 AG-CCS-CH V-NOEXISTE V-2 100 PREPAID AGENCY
