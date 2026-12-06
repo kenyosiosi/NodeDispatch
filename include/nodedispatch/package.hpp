@@ -64,10 +64,12 @@ struct DispatchEntry {
 };
 
 // Evento del historial de un paquete (AuditLog con Designar::DLList).
+// `agencyId` es la sede donde ocurrio el evento; vacio cuando no aplica (alta).
 struct PackageEvent {
     std::string trackingCode;
     PackageStatus status = PackageStatus::REGISTERED;
     std::int64_t at = 0;
+    std::string agencyId;
     std::string note;
 };
 

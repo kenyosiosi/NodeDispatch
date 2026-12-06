@@ -39,12 +39,13 @@ DispatchEntry makeEntry(const Package& package)
 }
 
 void logEvent(AuditLog& log, const std::string& trackingCode, PackageStatus status,
-              const std::string& note)
+              const std::string& agencyId, const std::string& note)
 {
     PackageEvent event;
     event.trackingCode = trackingCode;
     event.status = status;
     event.at = nowSeconds();
+    event.agencyId = agencyId;
     event.note = note;
     log.append(event);
 }
@@ -191,11 +192,39 @@ Designar::DynArray<Agency> NodeDispatch::listDescendants(const std::string& id) 
     return api.listDescendants(id);
 }
 
+Designar::DynArray<Agency> NodeDispatch::listAgencies() const
+{
+    const AgencyApi api(agencies_);
+    return api.listAgencies();
+}
+
+bool NodeDispatch::renameAgency(const std::string& id, const std::string& name,
+                                const Address& location)
+{
+    AgencyApi api(agencies_);
+    return api.renameAgency(id, name, location);
+}
+
 // --- Clientes ----------------------------------------------------------------
 
 bool NodeDispatch::registerClient(const Client& client)
 {
     return clients_.add(client) == OperationResult::OK;
+}
+
+std::optional<Client> NodeDispatch::findClient(const std::string& nationalId) const
+{
+    return clients_.find(nationalId);
+}
+
+Designar::DynArray<Client> NodeDispatch::listClients() const
+{
+    return clients_.all();
+}
+
+bool NodeDispatch::updateClient(const Client& client)
+{
+    return clients_.update(client) == OperationResult::OK;
 }
 
 // --- Paquetes ----------------------------------------------------------------
@@ -269,7 +298,7 @@ bool NodeDispatch::registerPackage(const Package& pkg)
         queues_.enqueue(makeEntry(package));
     }
 
-    logEvent(audit_, package.trackingCode, package.status, "Alta en el sistema");
+    logEvent(audit_, package.trackingCode, package.status, "", "Alta en el sistema");
     return true;
 }
 
@@ -301,7 +330,7 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
         queues_.enqueue(makeEntry(*package));
     }
 
-    logEvent(audit_, trackingCode, package->status,
+    logEvent(audit_, trackingCode, package->status, "",
              std::string("Pago: ") + paymentStatusName(status));
     return true;
 }
@@ -332,7 +361,7 @@ bool NodeDispatch::updatePackageStatus(const std::string& trackingCode,
         inventory_.remove(package->targetAgencyId, trackingCode);
     }
 
-    logEvent(audit_, trackingCode, status, "Cambio de estado");
+    logEvent(audit_, trackingCode, status, "", "Cambio de estado");
     return true;
 }
 
@@ -340,6 +369,75 @@ bool NodeDispatch::cancelPackage(const std::string& trackingCode)
 {
     // La tabla 5.1 solo permite salir de REGISTERED; el engine lo valida.
     return updatePackageStatus(trackingCode, PackageStatus::RETURNED);
+}
+
+bool NodeDispatch::scanPackage(const std::string& trackingCode,
+                               const std::string& agencyId)
+{
+    if (trackingCode.empty() || agencyId.empty() ||
+        !agencies_.contains(agencyId))
+    {
+        return false;
+    }
+
+    const std::optional<Package> package = packages_.find(trackingCode);
+    if (!package.has_value())
+    {
+        return false;
+    }
+
+    // Salida de la sede de origen: el primer escaneo pone el paquete en ruta.
+    if (package->status == PackageStatus::REGISTERED)
+    {
+        if (packages_.updateStatus(trackingCode, PackageStatus::IN_TRANSIT,
+                                   nowSeconds()) != OperationResult::OK)
+        {
+            return false;
+        }
+
+        logEvent(audit_, trackingCode, PackageStatus::IN_TRANSIT, agencyId,
+                 "Salio de la sede");
+        return true;
+    }
+
+    if (package->status != PackageStatus::IN_TRANSIT)
+    {
+        return false;
+    }
+
+    // En ruta: el escaneo en la agencia destino lo deja disponible; en
+    // cualquier otra sede solo se anota el paso, sin cambiar de estado.
+    if (agencyId != package->targetAgencyId)
+    {
+        logEvent(audit_, trackingCode, PackageStatus::IN_TRANSIT, agencyId,
+                 "Paso por la sede");
+        return true;
+    }
+
+    if (packages_.updateStatus(trackingCode, PackageStatus::AT_LOCAL_AGENCY,
+                               nowSeconds()) != OperationResult::OK)
+    {
+        return false;
+    }
+
+    const std::optional<Package> arrived = packages_.find(trackingCode);
+    if (!arrived.has_value())
+    {
+        return false;
+    }
+
+    inventory_.add(arrived->targetAgencyId, trackingCode);
+    queues_.enqueue(makeEntry(*arrived));
+
+    logEvent(audit_, trackingCode, PackageStatus::AT_LOCAL_AGENCY, agencyId,
+             "Llego a la sede");
+    return true;
+}
+
+Designar::DynArray<PackageEvent> NodeDispatch::packageHistory(
+    const std::string& trackingCode) const
+{
+    return audit_.history(trackingCode);
 }
 
 // --- Despacho ----------------------------------------------------------------
@@ -384,7 +482,7 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
         }
 
         inventory_.remove(agencyId, entry->trackingCode);
-        logEvent(audit_, entry->trackingCode, next,
+        logEvent(audit_, entry->trackingCode, next, agencyId,
                  next == PackageStatus::OUT_FOR_DELIVERY ? "Despacho a reparto"
                                                          : "Entregado en agencia");
 
@@ -484,7 +582,8 @@ void writeEvent(std::ostream& out, const PackageEvent& event)
 {
     out << "EVENT|" << quoted(event.trackingCode) << '|'
         << lookupName(kPackageStatus, static_cast<int>(event.status)) << '|'
-        << event.at << '|' << quoted(event.note) << '\n';
+        << event.at << '|' << quoted(event.agencyId) << '|' << quoted(event.note)
+        << '\n';
 }
 
 } // namespace
@@ -725,7 +824,9 @@ bool NodeDispatch::load(const std::string& path)
         }
         else if (tag == "EVENT")
         {
-            if (fields.size() != 5)
+            // 5 campos es el formato anterior (sin sede); se acepta para no
+            // invalidar snapshots ya guardados.
+            if (fields.size() != 5 && fields.size() != 6)
             {
                 return false;
             }
@@ -733,8 +834,10 @@ bool NodeDispatch::load(const std::string& path)
             PackageEvent event;
             int statusValue = 0;
 
+            const bool hasAgency = fields.size() == 6;
             event.trackingCode = fields[1];
-            event.note = fields[4];
+            event.agencyId = hasAgency ? fields[4] : std::string();
+            event.note = hasAgency ? fields[5] : fields[4];
 
             if (packageIds.search(event.trackingCode) == nullptr ||
                 !lookupValue(kPackageStatus, fields[2], statusValue) ||

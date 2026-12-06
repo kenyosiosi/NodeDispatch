@@ -3,11 +3,15 @@
 // -----------------------------------------------------------------------------
 // NodeDispatch - Fachada del nucleo (S1.6)
 //
-// Contrato publico unico del motor. Los 15 metodos son exactamente los del
-// SDD 7 y cubren toda la capa de presentacion del SDD 6.7 (CLI):
+// Contrato publico unico del motor. Los 22 metodos son exactamente los del
+// SDD 7 y cubren toda la capa de presentacion del SDD 6.7 (CLI) y de la GUI:
 //
-//   agency add / tree      -> addAgency, findAgency, listDescendants
+//   agency add / tree      -> addAgency, findAgency, listDescendants,
+//                             listAgencies, renameAgency
+//   client add / edit      -> registerClient, findClient, listClients,
+//                             updateClient
 //   package register       -> registerPackage
+//   package track / scan   -> trackPackage, scanPackage, packageHistory
 //   package track / pay    -> trackPackage, updatePaymentStatus
 //   package dispatch       -> dispatchNextPackage, updatePackageStatus
 //   report                 -> packagesAtAgency, packagesByStatus,
@@ -64,10 +68,28 @@ public:
     // Descendientes en preorden DFS. El nodo consultado no se incluye.
     Designar::DynArray<Agency> listDescendants(const std::string& id) const;
 
+    // Todas las agencias en orden por niveles desde la raiz (la incluye).
+    Designar::DynArray<Agency> listAgencies() const;
+
+    // Renombra una agencia y actualiza su ubicacion. No cambia ID ni padre: la
+    // jerarquia es de solo insercion.
+    bool renameAgency(const std::string& id, const std::string& name,
+                      const Address& location);
+
     // --- Clientes -----------------------------------------------------------
     // Rechaza nationalId duplicado. Habilita la validacion de remitente y
     // destinatario en registerPackage.
     bool registerClient(const Client& client);
+
+    // Copia del cliente; nullopt si no existe.
+    std::optional<Client> findClient(const std::string& nationalId) const;
+
+    // Todos los clientes, en orden de insercion del indice.
+    Designar::DynArray<Client> listClients() const;
+
+    // Corrige los datos de un cliente ya registrado (nombre, telefono, etc.).
+    // La cedula es la clave y no se puede cambiar: false si no existe.
+    bool updateClient(const Client& client);
 
     // --- Paquetes -----------------------------------------------------------
     // Rechaza codigo duplicado, peso <= 0, importe negativo, agencia destino
@@ -94,6 +116,18 @@ public:
 
     // Solo desde REGISTERED.
     bool cancelPackage(const std::string& trackingCode);
+
+    // Escaneo fisico en una sede. No salta estados:
+    //   REGISTERED   -> IN_TRANSIT ("salio de la sede")
+    //   IN_TRANSIT   -> AT_LOCAL_AGENCY si la sede es la destino; si no, deja
+    //                   un evento de paso y sigue IN_TRANSIT
+    // Cualquier otro estado o una agencia inexistente devuelve false.
+    bool scanPackage(const std::string& trackingCode,
+                     const std::string& agencyId);
+
+    // Eventos del paquete, del mas antiguo al mas reciente (copia).
+    Designar::DynArray<PackageEvent> packageHistory(
+        const std::string& trackingCode) const;
 
     // --- Despacho -----------------------------------------------------------
     // Extrae el paquete mas urgente de la agencia (min-heap por ServiceLevel y
