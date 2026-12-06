@@ -5,6 +5,7 @@
 // pago, seguimiento del inventario y la cola, despacho y reportes.
 // -----------------------------------------------------------------------------
 
+#include <cstdio>
 #include <string>
 
 #include <doctest/doctest.h>
@@ -422,6 +423,39 @@ TEST_CASE("trackPackage devuelve copia segura del paquete (S3.2)")
 
     // Miss: codigo inexistente devuelve nullopt, nunca un puntero.
     CHECK_FALSE(f.app.trackPackage("ND-404").has_value());
+}
+
+TEST_CASE("tras cargar un snapshot, el generador no repite codigos (S4.2)")
+{
+    const std::string path = "nodedispatch_generador.nd1";
+
+    Fixture original;
+    REQUIRE(original.app.registerPackage(makePackage("")));
+    const std::string primero =
+        original.app.packagesByStatus(PackageStatus::REGISTERED)[0].trackingCode;
+    REQUIRE(original.app.save(path));
+
+    Fixture cargado;
+    REQUIRE(cargado.app.load(path));
+    REQUIRE(cargado.app.registerPackage(makePackage("")));
+
+    // El codigo generado despues de cargar no repite el que vino en la foto.
+    // El orden del mapa no es el de insercion: se comprueba el conjunto.
+    const Designar::DynArray<Package> paquetes =
+        cargado.app.packagesByStatus(PackageStatus::REGISTERED);
+    REQUIRE(paquetes.size() == 2);
+
+    bool conserva = false;
+    bool nuevo = false;
+    for (std::size_t i = 0; i < paquetes.size(); ++i)
+    {
+        conserva = conserva || paquetes[i].trackingCode == primero;
+        nuevo = nuevo || paquetes[i].trackingCode != primero;
+    }
+    CHECK(conserva);
+    CHECK(nuevo);
+
+    std::remove(path.c_str());
 }
 
 } // TEST_SUITE

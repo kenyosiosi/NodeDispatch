@@ -227,3 +227,33 @@ TEST_CASE("load rechaza dos agencias raiz y no deja estado parcial (issue #42)")
 
     std::remove(path.c_str());
 }
+
+TEST_CASE("load rechaza un DELIVERED impago y no deja estado parcial (S4.2)")
+{
+    const std::string path = "nodedispatch_snapshot_cod_impago.nd1";
+
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "ND1\n";
+        out << "AGENCY|\"AG-A\"|\"A\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-1\"|\"Ana\"|\"Perez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-2\"|\"Luis\"|\"Gomez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "PACKAGE|\"ND-1\"|\"V-1\"|\"V-2\"|\"AG-A\"|1.5|1000|0|"
+               "CASH_ON_DELIVERY|PENDING|AGENCY_PICKUP|STANDARD|DELIVERED|NONE|100|100\n";
+    }
+
+    NodeDispatch app;
+    Agency previa;
+    previa.id = "AG-PREVIA";
+    previa.name = "Previa";
+    REQUIRE(app.addAgency(previa, ""));
+
+    CHECK_FALSE(app.load(path));
+
+    // El estado anterior sigue intacto: no se aplico nada.
+    CHECK(app.findAgency("AG-PREVIA").has_value());
+    CHECK_FALSE(app.findAgency("AG-A").has_value());
+    CHECK_FALSE(app.trackPackage("ND-1").has_value());
+
+    std::remove(path.c_str());
+}
