@@ -293,6 +293,14 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
         return false;
     }
 
+    // Si la cola ya lo habia descartado por impago, vuelve a entrar al cobrarse.
+    // Si aun conserva su entrada, la eliminacion perezosa descarta la copia.
+    if (status == PaymentStatus::PAID &&
+        package->status == PackageStatus::AT_LOCAL_AGENCY)
+    {
+        queues_.enqueue(makeEntry(*package));
+    }
+
     logEvent(audit_, trackingCode, package->status,
              std::string("Pago: ") + paymentStatusName(status));
     return true;
@@ -344,9 +352,8 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
     }
 
     // Los paquetes que no se pueden despachar (por ejemplo, Cobro Destino sin
-    // pagar) se apartan y se devuelven a la cola al final, para que no bloqueen
-    // a los que si pueden salir.
-    Designar::DynArray<DispatchEntry> skipped;
+    // pagar) se descartan de la cola: al cobrarse vuelven a entrar. Asi una
+    // mora grande no se recorre en cada despacho.
     const std::size_t attempts = queues_.size(agencyId);
 
     std::optional<Package> dispatched;
@@ -373,8 +380,7 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
         if (packages_.updateStatus(entry->trackingCode, next, nowSeconds()) !=
             OperationResult::OK)
         {
-            skipped.append(*entry); // sigue elegible cuando se cobre
-            continue;
+            continue; // impago: updatePaymentStatus lo reencola al cobrarse
         }
 
         inventory_.remove(agencyId, entry->trackingCode);
@@ -384,11 +390,6 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
 
         dispatched = packages_.find(entry->trackingCode);
         break;
-    }
-
-    for (std::size_t i = 0; i < skipped.size(); ++i)
-    {
-        queues_.enqueue(skipped[i]);
     }
 
     return dispatched;
