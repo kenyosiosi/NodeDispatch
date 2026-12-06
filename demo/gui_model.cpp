@@ -1,274 +1,725 @@
 // -----------------------------------------------------------------------------
 // NodeDispatch - Implementacion del modelo de presentacion (S4.1)
+//
+// Traduce la fachada a texto en espanol y filas de tabla. No decide reglas de
+// negocio: solo explica el rechazo de la fachada con un mensaje util.
 // -----------------------------------------------------------------------------
 
 #include "gui_model.hpp"
 
-#include "nodedispatch/node_dispatch.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <ctime>
+#include <iomanip>
+#include <locale>
+#include <sstream>
+#include <string>
+
 #include "nodedispatch/agency.hpp"
 #include "nodedispatch/client.hpp"
+#include "nodedispatch/node_dispatch.hpp"
 #include "nodedispatch/package.hpp"
 #include "nodedispatch/reports.hpp"
 #include "nodedispatch/types.hpp"
-
-#include <array>
-#include <sstream>
-#include <string>
 
 namespace nodedispatch {
 
 namespace {
 
-// Helpers para enum -> string (no hay nameOf en la fachada).
-constexpr const char* nameOf(PackageStatus s) noexcept {
-    switch (s) {
-        case PackageStatus::REGISTERED:      return "REGISTERED";
-        case PackageStatus::IN_TRANSIT:      return "IN_TRANSIT";
-        case PackageStatus::AT_LOCAL_AGENCY: return "AT_LOCAL_AGENCY";
-        case PackageStatus::OUT_FOR_DELIVERY: return "OUT_FOR_DELIVERY";
-        case PackageStatus::DELIVERED:       return "DELIVERED";
-        case PackageStatus::RETURNED:        return "RETURNED";
+const char* kSnapshotPath = "nodedispatch.dat";
+
+const char* statusName(PackageStatus status) noexcept
+{
+    switch (status)
+    {
+    case PackageStatus::REGISTERED:
+        return "Registrado";
+    case PackageStatus::IN_TRANSIT:
+        return "En transito";
+    case PackageStatus::AT_LOCAL_AGENCY:
+        return "En agencia";
+    case PackageStatus::OUT_FOR_DELIVERY:
+        return "En reparto";
+    case PackageStatus::DELIVERED:
+        return "Entregado";
+    case PackageStatus::RETURNED:
+        return "Devuelto";
     }
-    return "UNKNOWN";
+    return "Desconocido";
 }
 
-constexpr const char* nameOf(PaymentStatus s) noexcept {
-    switch (s) {
-        case PaymentStatus::PENDING: return "PENDING";
-        case PaymentStatus::PAID:    return "PAID";
-        case PaymentStatus::FAILED:  return "FAILED";
+const char* paymentName(PaymentStatus status) noexcept
+{
+    switch (status)
+    {
+    case PaymentStatus::PENDING:
+        return "Pago pendiente";
+    case PaymentStatus::PAID:
+        return "Pagado";
+    case PaymentStatus::FAILED:
+        return "Pago fallido";
     }
-    return "UNKNOWN";
+    return "Pago desconocido";
 }
 
-constexpr const char* nameOf(DeliveryMethod m) noexcept {
-    switch (m) {
-        case DeliveryMethod::AGENCY_PICKUP: return "AGENCY_PICKUP";
-        case DeliveryMethod::HOME_DELIVERY: return "HOME_DELIVERY";
+const char* deliveryName(DeliveryMethod method) noexcept
+{
+    switch (method)
+    {
+    case DeliveryMethod::AGENCY_PICKUP:
+        return "Retiro en agencia";
+    case DeliveryMethod::HOME_DELIVERY:
+        return "Domicilio";
     }
-    return "UNKNOWN";
+    return "Desconocido";
 }
 
-constexpr const char* nameOf(ServiceLevel l) noexcept {
-    switch (l) {
-        case ServiceLevel::EXPRESS_24H: return "EXPRESS_24H";
-        case ServiceLevel::PRIORITY:    return "PRIORITY";
-        case ServiceLevel::STANDARD:    return "STANDARD";
+const char* levelName(ServiceLevel level) noexcept
+{
+    switch (level)
+    {
+    case ServiceLevel::EXPRESS_24H:
+        return "EXPRESS 24h";
+    case ServiceLevel::PRIORITY:
+        return "Prioridad";
+    case ServiceLevel::STANDARD:
+        return "Estandar";
     }
-    return "UNKNOWN";
+    return "Desconocido";
 }
 
-// Indentacion usando findAgency + parentId (no depthOf, no en la fachada).
-std::string indentForAgency(NodeDispatch& app, const std::string& id) {
-    std::string current = id;
-    int depth = 0;
-    while (!current.empty()) {
-        const std::optional<Agency> ag = app.findAgency(current);
-        if (!ag.has_value()) break;
-        current = ag->parentId;
-        if (!current.empty()) ++depth;
+// Centavos -> "1.500,00". Sin punto flotante: es dinero.
+std::string money(std::int64_t cents)
+{
+    const bool negative = cents < 0;
+    std::uint64_t absolute = negative
+                                 ? static_cast<std::uint64_t>(-(cents + 1)) + 1
+                                 : static_cast<std::uint64_t>(cents);
+
+    const std::uint64_t whole = absolute / 100;
+    const std::uint64_t decimals = absolute % 100;
+
+    std::string digits = std::to_string(whole);
+    std::string grouped;
+    for (std::size_t i = 0; i < digits.size(); ++i)
+    {
+        if (i > 0 && (digits.size() - i) % 3 == 0)
+        {
+            grouped += '.';
+        }
+        grouped += digits[i];
     }
-    return std::string(static_cast<std::size_t>(depth) * 2, ' ');
+
+    std::ostringstream out;
+    if (negative)
+    {
+        out << '-';
+    }
+    out << grouped << ',' << std::setw(2) << std::setfill('0') << decimals;
+    return out.str();
+}
+
+std::string timestamp(std::int64_t seconds)
+{
+    std::time_t when = static_cast<std::time_t>(seconds);
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &when);
+#else
+    localtime_r(&when, &local);
+#endif
+
+    char buffer[32];
+    std::strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M", &local);
+    return buffer;
+}
+
+std::string weightText(double kg)
+{
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.setf(std::ios::fixed);
+    out.precision(1);
+    out << kg;
+    return out.str();
+}
+
+bool lessByCode(const PackageRow& a, const PackageRow& b)
+{
+    return a.code < b.code;
+}
+
+Client makeClient(const std::string& nationalId, const std::string& first,
+                  const std::string& last, const std::string& phone,
+                  const std::string& address)
+{
+    Client client;
+    client.nationalId = nationalId;
+    client.firstName = first;
+    client.lastName = last;
+    client.phone = phone;
+    client.address.exactAddress = address;
+    return client;
 }
 
 } // namespace
 
-GuiModel::GuiModel() {
-    app_ = new NodeDispatch();
-
-    // 5 agencias (misma semilla que la demo original).
-    const struct Seed { const char* id; const char* name; const char* parent; } seeds[5] = {
-        {"AG-CCS", "Caracas", ""},
-        {"AG-CCS-CH", "Chacao", "AG-CCS"},
-        {"AG-CCS-BA", "Baruta", "AG-CCS"},
-        {"AG-CCS-BA-CF", "El Cafetal", "AG-CCS-BA"},
-        {"AG-VAL", "Valencia", "AG-CCS"}
-    };
-    for (const auto& s : seeds) {
-        Agency a;
-        a.id = s.id;
-        a.name = s.name;
-        a.parentId = s.parent;
-        a.location.state = "Miranda";
-        a.location.city = s.name;
-        a.location.exactAddress = std::string("Sede ") + s.name;
-        a.location.postalCode = "1000";
-        app_->addAgency(a, a.parentId);
-    }
-
-    // 2 clientes (registerClient devuelve false si ya existen, no falla).
-    Client c1; c1.nationalId = "V-1"; c1.firstName = "Ana"; c1.lastName = "Perez";
-    c1.phone = "0412-0000001";
-    c1.address.state = "Miranda"; c1.address.city = "Caracas";
-    c1.address.exactAddress = "Calle 1"; c1.address.postalCode = "1010";
-    app_->registerClient(c1);
-
-    Client c2; c2.nationalId = "V-2"; c2.firstName = "Luis"; c2.lastName = "Gomez";
-    c2.phone = "0412-0000002";
-    c2.address.state = "Miranda"; c2.address.city = "Chacao";
-    c2.address.exactAddress = "Av 2"; c2.address.postalCode = "1020";
-    app_->registerClient(c2);
-
-    // Paquete PREPAID -> PAID, AGENCY, EXPRESS (1500 centavos).
-    Package p1;
-    p1.trackingCode = "ND-2026000001";
-    p1.senderId = "V-1"; p1.receiverId = "V-2";
-    p1.targetAgencyId = "AG-CCS-CH";
-    p1.weightKg = 1.5;
-    p1.baseCents = 1500;
-    p1.paymentType = PaymentType::PREPAID;
-    p1.deliveryMethod = DeliveryMethod::AGENCY_PICKUP;
-    p1.serviceLevel = ServiceLevel::EXPRESS_24H;
-    p1.status = PackageStatus::AT_LOCAL_AGENCY; // ya en destino: entra en la cola
-    app_->registerPackage(p1);
-
-    // Paquete COD HOME -> PENDING, PRIORITY (2000 + 300 recargo).
-    Package p2;
-    p2.trackingCode = "ND-2026000002";
-    p2.senderId = "V-1"; p2.receiverId = "V-2";
-    p2.targetAgencyId = "AG-CCS-CH";
-    p2.weightKg = 2.0;
-    p2.baseCents = 2000;
-    p2.paymentType = PaymentType::CASH_ON_DELIVERY;
-    p2.deliveryMethod = DeliveryMethod::HOME_DELIVERY;
-    p2.serviceLevel = ServiceLevel::PRIORITY;
-    p2.deliverySurchargeCents = 300;              // recargo de ultima milla
-    p2.status = PackageStatus::AT_LOCAL_AGENCY;   // ya en destino: entra en la cola
-    app_->registerPackage(p2);
+GuiModel::GuiModel() : app_(new NodeDispatch())
+{
+    seed();
 }
 
-GuiModel::~GuiModel() {
+GuiModel::~GuiModel()
+{
     delete app_;
 }
 
-std::string GuiModel::registerPackage(std::string trackingCode,
-                                      std::string agencyId,
-                                      std::string senderId,
-                                      std::string receiverId,
-                                      std::int64_t baseCents,
-                                      bool isCod,
-                                      bool homeDelivery,
-                                      int serviceLevel) {
-    // ServiceLevel vale 1/2/3 y es invariante de DispatchCmp: no se castea a
-    // ciegas un entero arbitrario.
-    if (serviceLevel < 1 || serviceLevel > 3) {
-        return "ERROR: nivel de servicio invalido (1=EXPRESS, 2=PRIORITY, 3=STANDARD)";
+// --- Semilla ----------------------------------------------------------------
+
+void GuiModel::seed()
+{
+    const struct AgencySeed
+    {
+        const char* id;
+        const char* name;
+        const char* parent;
+    } agencies[5] = {{"AG-CCS", "Caracas", ""},
+                     {"AG-CCS-CH", "Chacao", "AG-CCS"},
+                     {"AG-CCS-BA", "Baruta", "AG-CCS"},
+                     {"AG-CCS-BA-CF", "El Cafetal", "AG-CCS-BA"},
+                     {"AG-VAL", "Valencia", "AG-CCS"}};
+
+    for (const AgencySeed& seed : agencies)
+    {
+        Agency agency;
+        agency.id = seed.id;
+        agency.name = seed.name;
+        agency.parentId = seed.parent;
+        agency.location.state = "Miranda";
+        agency.location.city = seed.name;
+        agency.location.exactAddress = std::string("Sede ") + seed.name;
+        agency.location.postalCode = "1000";
+        app_->addAgency(agency, seed.parent);
     }
 
-    // Registra remitente/destinatario si no existen (registerClient ignora duplicados).
-    Client s; s.nationalId = senderId;
-    s.firstName = "Remitente"; s.lastName = senderId;
-    s.phone = "000-0000000";
-    s.address.state = "Miranda"; s.address.city = "Caracas";
-    s.address.exactAddress = "Sede"; s.address.postalCode = "1000";
-    app_->registerClient(s);
+    app_->registerClient(makeClient("V-1", "Ana", "Perez", "0412-0000001",
+                                    "Calle 1, Caracas"));
+    app_->registerClient(makeClient("V-2", "Luis", "Gomez", "0412-0000002",
+                                    "Av 2, Chacao"));
+    app_->registerClient(makeClient("V-3", "Marta", "Rivas", "0412-0000003",
+                                    "Calle 3, Baruta"));
 
-    Client r; r.nationalId = receiverId;
-    r.firstName = "Destinatario"; r.lastName = receiverId;
-    r.phone = "000-0000000";
-    r.address.state = "Miranda"; r.address.city = "Caracas";
-    r.address.exactAddress = "Sede"; r.address.postalCode = "1000";
-    app_->registerClient(r);
+    // Un prepago ya en destino y un cobro destino a domicilio sin pagar.
+    Package prepaid;
+    prepaid.trackingCode = "ND-2026000001";
+    prepaid.senderId = "V-1";
+    prepaid.receiverId = "V-2";
+    prepaid.targetAgencyId = "AG-CCS-CH";
+    prepaid.weightKg = 1.5;
+    prepaid.baseCents = 1500;
+    prepaid.paymentType = PaymentType::PREPAID;
+    prepaid.deliveryMethod = DeliveryMethod::AGENCY_PICKUP;
+    prepaid.serviceLevel = ServiceLevel::EXPRESS_24H;
+    prepaid.status = PackageStatus::AT_LOCAL_AGENCY;
+    app_->registerPackage(prepaid);
 
-    Package pkg;
-    pkg.trackingCode = trackingCode;
-    pkg.senderId = senderId;
-    pkg.receiverId = receiverId;
-    pkg.targetAgencyId = agencyId;
-    pkg.weightKg = 1.0;
-    pkg.baseCents = baseCents;
-    pkg.paymentType = isCod ? PaymentType::CASH_ON_DELIVERY : PaymentType::PREPAID;
-    pkg.deliveryMethod = homeDelivery ? DeliveryMethod::HOME_DELIVERY : DeliveryMethod::AGENCY_PICKUP;
-    // El recargo de ultima milla es politica de presentacion (igual que en la CLI).
-    pkg.deliverySurchargeCents = homeDelivery ? 300 : 0;
-    pkg.serviceLevel = static_cast<ServiceLevel>(serviceLevel);
-
-    if (app_->registerPackage(pkg)) {
-        return "OK " + trackingCode;
-    }
-    return "ERROR registro fallido";
+    Package cash;
+    cash.trackingCode = "ND-2026000002";
+    cash.senderId = "V-1";
+    cash.receiverId = "V-3";
+    cash.targetAgencyId = "AG-CCS-CH";
+    cash.weightKg = 2.0;
+    cash.baseCents = 2000;
+    cash.deliverySurchargeCents = 300;
+    cash.paymentType = PaymentType::CASH_ON_DELIVERY;
+    cash.deliveryMethod = DeliveryMethod::HOME_DELIVERY;
+    cash.serviceLevel = ServiceLevel::PRIORITY;
+    cash.status = PackageStatus::AT_LOCAL_AGENCY;
+    app_->registerPackage(cash);
 }
 
-std::string GuiModel::track(const std::string& trackingCode) const {
-    const std::optional<Package> pkg = app_->trackPackage(trackingCode);
-    if (!pkg.has_value()) {
-        return "ERROR: codigo no encontrado";
+// --- Clientes ---------------------------------------------------------------
+
+std::string GuiModel::addClient(const std::string& nationalId,
+                                const std::string& firstName,
+                                const std::string& lastName,
+                                const std::string& phone,
+                                const std::string& address)
+{
+    if (nationalId.empty() || firstName.empty())
+    {
+        return "ERROR: cedula y nombre son obligatorios";
     }
+
+    if (!app_->registerClient(
+            makeClient(nationalId, firstName, lastName, phone, address)))
+    {
+        return "ERROR: la cedula " + nationalId + " ya existe; usa Guardar cambios";
+    }
+
+    return "OK: cliente " + nationalId + " registrado";
+}
+
+std::string GuiModel::editClient(const std::string& nationalId,
+                                 const std::string& firstName,
+                                 const std::string& lastName,
+                                 const std::string& phone,
+                                 const std::string& address)
+{
+    if (nationalId.empty())
+    {
+        return "ERROR: selecciona un cliente de la lista";
+    }
+
+    if (!app_->updateClient(
+            makeClient(nationalId, firstName, lastName, phone, address)))
+    {
+        return "ERROR: no existe el cliente " + nationalId;
+    }
+
+    return "OK: cliente " + nationalId + " actualizado";
+}
+
+std::vector<ClientRow> GuiModel::clients() const
+{
+    std::vector<ClientRow> rows;
+    const Designar::DynArray<Client> all = app_->listClients();
+
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        ClientRow row;
+        row.nationalId = all[i].nationalId;
+        row.firstName = all[i].firstName;
+        row.lastName = all[i].lastName;
+        row.phone = all[i].phone;
+        row.address = all[i].address.exactAddress;
+        rows.push_back(row);
+    }
+
+    std::sort(rows.begin(), rows.end(),
+              [](const ClientRow& a, const ClientRow& b) {
+                  return a.nationalId < b.nationalId;
+              });
+    return rows;
+}
+
+// --- Agencias ---------------------------------------------------------------
+
+std::string GuiModel::addAgency(const std::string& id, const std::string& name,
+                                const std::string& parentId)
+{
+    if (id.empty() || name.empty())
+    {
+        return "ERROR: id y nombre son obligatorios";
+    }
+
+    Agency agency;
+    agency.id = id;
+    agency.name = name;
+    agency.location.exactAddress = name;
+
+    if (!app_->addAgency(agency, parentId))
+    {
+        if (parentId.empty() && app_->listAgencies().size() > 0)
+        {
+            return "ERROR: ya existe una agencia raiz; escribe el id del padre";
+        }
+        return "ERROR: id repetido o padre inexistente";
+    }
+
+    return "OK: agencia " + id + " creada";
+}
+
+std::string GuiModel::renameAgency(const std::string& id,
+                                   const std::string& name)
+{
+    if (id.empty() || name.empty())
+    {
+        return "ERROR: selecciona una agencia y escribe el nombre nuevo";
+    }
+
+    const std::optional<Agency> current = app_->findAgency(id);
+    if (!current.has_value())
+    {
+        return "ERROR: no existe la agencia " + id;
+    }
+
+    if (!app_->renameAgency(id, name, current->location))
+    {
+        return "ERROR: no se pudo renombrar " + id;
+    }
+
+    return "OK: agencia " + id + " ahora se llama " + name;
+}
+
+std::vector<AgencyRow> GuiModel::agencies() const
+{
+    std::vector<AgencyRow> rows;
+    const Designar::DynArray<Agency> all = app_->listAgencies();
+
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        AgencyRow row;
+        row.id = all[i].id;
+        row.name = all[i].name;
+        row.parentId = all[i].parentId;
+        rows.push_back(row);
+    }
+
+    return rows;
+}
+
+std::string GuiModel::agencyTree() const
+{
+    const Designar::DynArray<Agency> all = app_->listAgencies();
     std::ostringstream out;
-    out << "codigo=" << pkg->trackingCode
-        << " estado=" << nameOf(pkg->status)
-        << " pago=" << nameOf(pkg->paymentStatus)
-        << " agencia=" << pkg->targetAgencyId
-        << " totalCents=" << totalCents(*pkg);
+
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        std::size_t depth = 0;
+        std::string parent = all[i].parentId;
+        while (!parent.empty())
+        {
+            ++depth;
+            const std::optional<Agency> up = app_->findAgency(parent);
+            if (!up.has_value())
+            {
+                break;
+            }
+            parent = up->parentId;
+        }
+
+        out << std::string(depth * 2, ' ') << all[i].name << '\n';
+    }
+
     return out.str();
 }
 
-std::string GuiModel::dispatch(const std::string& agencyId) {
-    const std::optional<Package> pkg = app_->dispatchNextPackage(agencyId);
-    if (!pkg.has_value()) {
-        return "ERROR: no hay paquetes despachables en " + agencyId;
-    }
-    std::ostringstream out;
-    out << "DESPACHADO " << pkg->trackingCode
-        << " estado=" << nameOf(pkg->status)
-        << " pago=" << nameOf(pkg->paymentStatus);
-    return out.str();
-}
+// --- Paquetes ---------------------------------------------------------------
 
-std::string GuiModel::revenueReport() const {
-    std::ostringstream out;
-    out << "ingresosCents=" << app_->totalRevenueCents();
-    return out.str();
-}
+std::string GuiModel::generateCode()
+{
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
 
-std::string GuiModel::statusReport() const {
-    std::ostringstream out;
-    const PackageStatus statuses[6] = {
-        PackageStatus::REGISTERED, PackageStatus::IN_TRANSIT,
-        PackageStatus::AT_LOCAL_AGENCY, PackageStatus::OUT_FOR_DELIVERY,
-        PackageStatus::DELIVERED, PackageStatus::RETURNED
-    };
-    for (const auto st : statuses) {
-        const Designar::DynArray<Package> pkgs = app_->packagesByStatus(st);
-        out << nameOf(st) << "=" << pkgs.size() << ' ';
-    }
-    return out.str();
-}
+    char day[16];
+    std::strftime(day, sizeof day, "%Y%m%d", &local);
 
-std::string GuiModel::agencyReport(const std::string& agencyId) const {
-    // `packagesAtAgency` devuelve solo el inventario (lo que está físicamente
-    // en la agencia); un paquete entregado sale de ahí y el conteo quedaría
-    // siempre en 0. El total histórico y los entregados salen del reporte por
-    // agencia de la fachada, que recorre todos los estados.
-    const Reports reports(*app_);
-    const Designar::DynArray<AgencyTotals> totals = reports.byAgency();
+    for (int attempt = 0; attempt < 1000; ++attempt)
+    {
+        std::ostringstream out;
+        out << "ND-" << day << '-' << std::setw(6) << std::setfill('0')
+            << (sequence_ + 1);
+        ++sequence_;
 
-    std::size_t total = 0;
-    std::size_t delivered = 0;
-    for (std::size_t i = 0; i < totals.size(); ++i) {
-        if (totals[i].agencyId == agencyId) {
-            total = totals[i].packages;
-            delivered = totals[i].delivered;
-            break;
+        if (!app_->trackPackage(out.str()).has_value())
+        {
+            return out.str();
         }
     }
 
+    return ""; // sin codigo libre: la GUI lo reporta
+}
+
+std::string GuiModel::registerPackage(const std::string& trackingCode,
+                                      const std::string& agencyId,
+                                      const std::string& senderId,
+                                      const std::string& receiverId,
+                                      double weightKg,
+                                      std::int64_t baseCents,
+                                      bool isCod,
+                                      bool homeDelivery,
+                                      int serviceLevel)
+{
+    if (trackingCode.empty())
+    {
+        return "ERROR: genera o escribe un codigo de rastreo";
+    }
+
+    if (weightKg <= 0.0)
+    {
+        return "ERROR: el peso debe ser mayor que cero";
+    }
+
+    if (serviceLevel < 1 || serviceLevel > 3)
+    {
+        return "ERROR: nivel invalido (1=EXPRESS, 2=PRIORIDAD, 3=ESTANDAR)";
+    }
+
+    if (!app_->findClient(senderId).has_value())
+    {
+        return "ERROR: no existe el remitente " + senderId +
+               "; crealo en Clientes";
+    }
+
+    if (!app_->findClient(receiverId).has_value())
+    {
+        return "ERROR: no existe el destinatario " + receiverId +
+               "; crealo en Clientes";
+    }
+
+    Package package;
+    package.trackingCode = trackingCode;
+    package.senderId = senderId;
+    package.receiverId = receiverId;
+    package.targetAgencyId = agencyId;
+    package.weightKg = weightKg;
+    package.baseCents = baseCents;
+    package.paymentType =
+        isCod ? PaymentType::CASH_ON_DELIVERY : PaymentType::PREPAID;
+    package.deliveryMethod =
+        homeDelivery ? DeliveryMethod::HOME_DELIVERY
+                     : DeliveryMethod::AGENCY_PICKUP;
+    package.deliverySurchargeCents = homeDelivery ? 300 : 0;
+    package.serviceLevel = static_cast<ServiceLevel>(serviceLevel);
+
+    if (!app_->registerPackage(package))
+    {
+        return "ERROR: codigo repetido, agencia inexistente o importe invalido";
+    }
+
+    return "OK: " + trackingCode + " registrado";
+}
+
+std::vector<PackageRow> GuiModel::packages() const
+{
+    const PackageStatus statuses[6] = {
+        PackageStatus::REGISTERED,        PackageStatus::IN_TRANSIT,
+        PackageStatus::AT_LOCAL_AGENCY,   PackageStatus::OUT_FOR_DELIVERY,
+        PackageStatus::DELIVERED,         PackageStatus::RETURNED};
+
+    std::vector<PackageRow> rows;
+
+    for (const PackageStatus status : statuses)
+    {
+        const Designar::DynArray<Package> group = app_->packagesByStatus(status);
+        for (std::size_t i = 0; i < group.size(); ++i)
+        {
+            PackageRow row;
+            row.code = group[i].trackingCode;
+            row.status = statusName(group[i].status);
+            row.payment = paymentName(group[i].paymentStatus);
+            row.agency = group[i].targetAgencyId;
+            row.total = money(totalCents(group[i]));
+            rows.push_back(row);
+        }
+    }
+
+    std::sort(rows.begin(), rows.end(), lessByCode);
+    return rows;
+}
+
+std::string GuiModel::scan(const std::string& trackingCode,
+                           const std::string& agencyId)
+{
+    const std::optional<Package> before = app_->trackPackage(trackingCode);
+    if (!before.has_value())
+    {
+        return "ERROR: no existe el codigo " + trackingCode;
+    }
+
+    const PackageStatus previous = before->status;
+    const bool destination = agencyId == before->targetAgencyId;
+
+    if (!app_->scanPackage(trackingCode, agencyId))
+    {
+        return std::string("ERROR: no se puede escanear en ") + statusName(previous);
+    }
+
+    if (previous == PackageStatus::REGISTERED)
+    {
+        return "OK: " + trackingCode + " salio de " + agencyId;
+    }
+
+    if (destination)
+    {
+        return "OK: " + trackingCode + " llego a " + agencyId;
+    }
+
+    return "OK: " + trackingCode + " paso por " + agencyId;
+}
+
+std::string GuiModel::operate(const std::string& trackingCode,
+                              GuiAction action)
+{
+    const std::optional<Package> package = app_->trackPackage(trackingCode);
+    if (!package.has_value())
+    {
+        return "ERROR: no existe el codigo " + trackingCode;
+    }
+
+    switch (action)
+    {
+    case GuiAction::OUT_FOR_DELIVERY:
+        if (package->deliveryMethod != DeliveryMethod::HOME_DELIVERY)
+        {
+            return "ERROR: es retiro en agencia; usa Entregar";
+        }
+        if (!app_->updatePackageStatus(trackingCode,
+                                       PackageStatus::OUT_FOR_DELIVERY))
+        {
+            return std::string("ERROR: no se puede pasar a reparto desde ") +
+                   statusName(package->status);
+        }
+        return "OK: " + trackingCode + " en reparto";
+
+    case GuiAction::DELIVER:
+        if (!app_->updatePackageStatus(trackingCode, PackageStatus::DELIVERED))
+        {
+            if (package->paymentType == PaymentType::CASH_ON_DELIVERY &&
+                package->paymentStatus != PaymentStatus::PAID)
+            {
+                return "ERROR: cobro destino sin pagar; marca el pago primero";
+            }
+            return std::string("ERROR: no se puede entregar desde ") +
+                   statusName(package->status);
+        }
+        return "OK: " + trackingCode + " entregado";
+
+    case GuiAction::RETURN:
+        if (!app_->updatePackageStatus(trackingCode, PackageStatus::RETURNED))
+        {
+            return std::string("ERROR: no se puede devolver desde ") +
+                   statusName(package->status);
+        }
+        return "OK: " + trackingCode + " devuelto";
+
+    case GuiAction::CANCEL:
+        if (!app_->cancelPackage(trackingCode))
+        {
+            return "ERROR: solo se cancela un paquete registrado";
+        }
+        return "OK: " + trackingCode + " cancelado";
+
+    case GuiAction::MARK_PAID:
+        if (!app_->updatePaymentStatus(trackingCode, PaymentStatus::PAID))
+        {
+            return "ERROR: no se pudo marcar el pago";
+        }
+        return "OK: " + trackingCode + " marcado como pagado";
+    }
+
+    return "ERROR: accion desconocida";
+}
+
+std::string GuiModel::dispatch(const std::string& agencyId)
+{
+    if (agencyId.empty())
+    {
+        return "ERROR: escribe la agencia que despacha";
+    }
+
+    const std::optional<Package> package = app_->dispatchNextPackage(agencyId);
+    if (!package.has_value())
+    {
+        return "ERROR: no hay paquetes despachables en " + agencyId;
+    }
+
+    if (package->status == PackageStatus::OUT_FOR_DELIVERY)
+    {
+        return "OK: " + package->trackingCode + " salio a reparto en " + agencyId;
+    }
+
+    return "OK: " + package->trackingCode + " entregado en " + agencyId;
+}
+
+std::string GuiModel::track(const std::string& trackingCode) const
+{
+    const std::optional<Package> package = app_->trackPackage(trackingCode);
+    if (!package.has_value())
+    {
+        return "No existe el codigo " + trackingCode;
+    }
+
     std::ostringstream out;
-    out << "agencia=" << agencyId << " total=" << total << " entregados=" << delivered;
+    out << package->trackingCode << " · " << statusName(package->status) << " · "
+        << paymentName(package->paymentStatus) << " · "
+        << deliveryName(package->deliveryMethod) << " · destino "
+        << package->targetAgencyId << " · " << levelName(package->serviceLevel)
+        << " · " << weightText(package->weightKg) << " kg · "
+        << money(totalCents(*package));
     return out.str();
 }
 
-std::string GuiModel::agencyTree() const {
-    const std::optional<Agency> root = app_->findAgency("AG-CCS");
-    if (!root.has_value()) return "(sin raiz)";
+std::vector<HistoryRow> GuiModel::history(const std::string& trackingCode) const
+{
+    std::vector<HistoryRow> rows;
+    const Designar::DynArray<PackageEvent> events =
+        app_->packageHistory(trackingCode);
 
-    const Designar::DynArray<Agency> descendants = app_->listDescendants("AG-CCS");
-    std::ostringstream out;
-    out << root->name << '\n';
-    for (std::size_t i = 0; i < descendants.size(); ++i) {
-        out << indentForAgency(*app_, descendants[i].id) << descendants[i].name << '\n';
+    for (std::size_t i = 0; i < events.size(); ++i)
+    {
+        HistoryRow row;
+        row.when = timestamp(events[i].at);
+        row.status = statusName(events[i].status);
+        row.agency = events[i].agencyId.empty() ? "-" : events[i].agencyId;
+        row.note = events[i].note;
+        rows.push_back(row);
     }
-    return out.str();
+
+    return rows;
+}
+
+// --- Reportes ---------------------------------------------------------------
+
+std::string GuiModel::revenue() const
+{
+    return money(app_->totalRevenueCents());
+}
+
+std::vector<std::string> GuiModel::statusCounts() const
+{
+    const PackageStatus statuses[6] = {
+        PackageStatus::REGISTERED,        PackageStatus::IN_TRANSIT,
+        PackageStatus::AT_LOCAL_AGENCY,   PackageStatus::OUT_FOR_DELIVERY,
+        PackageStatus::DELIVERED,         PackageStatus::RETURNED};
+
+    std::vector<std::string> rows;
+    for (const PackageStatus status : statuses)
+    {
+        const Designar::DynArray<Package> group = app_->packagesByStatus(status);
+        rows.push_back(std::string(statusName(status)) + ": " +
+                       std::to_string(group.size()));
+    }
+    return rows;
+}
+
+std::vector<std::string> GuiModel::agencyTotals() const
+{
+    const Reports reports(*app_);
+    const Designar::DynArray<AgencyTotals> totals = reports.byAgency();
+
+    std::vector<std::string> rows;
+    for (std::size_t i = 0; i < totals.size(); ++i)
+    {
+        std::ostringstream out;
+        out << totals[i].agencyId << " · " << totals[i].packages
+            << " paquetes · " << totals[i].delivered << " entregados · "
+            << money(totals[i].revenueCents);
+        rows.push_back(out.str());
+    }
+    return rows;
+}
+
+// --- Persistencia -----------------------------------------------------------
+
+bool GuiModel::save() const
+{
+    return app_->save(kSnapshotPath);
+}
+
+bool GuiModel::load()
+{
+    return app_->load(kSnapshotPath);
+}
+
+void GuiModel::resetDemo()
+{
+    delete app_;
+    app_ = new NodeDispatch();
+    sequence_ = 0;
+    seed();
 }
 
 } // namespace nodedispatch

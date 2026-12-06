@@ -523,17 +523,18 @@ relaciones del dominio y qué estructura de DeSiGNAR respalda cada módulo.
 
 ### 6.7 Presentation Layer
 
-- **CLI (obligatoria para la demo):** menú de comandos
+- **CLI (herramienta de pruebas):** menú de comandos
   (`agency add`, `agency tree`, `package register`, `package track`,
-  `package pay`, `package dispatch`, `report`, `save`, `load`).
-- **SFML (opcional, implementada en S4.1):** cuatro pantallas (Registrar,
-  Rastrear, Despachar y Reportes) que dibujan el árbol de agencias y el estado de
-  los paquetes. Toda la lógica vive en `demo/gui_model.{hpp,cpp}`, que consume la
-  misma fachada y no accede a las estructuras internas; `demo/sfml_demo.cpp` solo
-  dibuja. El modelo se prueba con doctest (`tests/gui_model_test.cpp`) y se
+  `package pay`, `package dispatch`, `report`, `save`, `load`) y modo
+  `--script`. No es la entrega al cliente.
+- **SFML (producto principal, S4.1):** siete pantallas (Registrar, Clientes,
+  Agencias, Operar, Rastrear, Reportes y Ayuda) con ratón y teclado. Toda la
+  lógica vive en `demo/gui_model.{hpp,cpp}`, que consume la misma fachada y no
+  accede a las estructuras internas; `demo/sfml_demo.cpp` solo dibuja y traduce
+  eventos. El modelo se prueba con doctest (`tests/gui_model_test.cpp`) y se
   compila aunque `BUILD_SFML=OFF`, así que `include/` y `src/` siguen sin
-  depender de SFML. La demo es Linux-only (rutas de fuentes TTF); la CLI sigue
-  siendo la presentación obligatoria.
+  depender de SFML. La GUI carga la fuente junto al ejecutable (`assets/`) con
+  respaldo en las rutas del sistema, y persiste en `nodedispatch.dat`.
 
 ---
 
