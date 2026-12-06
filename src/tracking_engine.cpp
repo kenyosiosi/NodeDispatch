@@ -89,7 +89,8 @@ bool TrackingEngine::contains(const std::string& trackingCode) const
 }
 
 OperationResult TrackingEngine::updateStatus(const std::string& trackingCode,
-                                             PackageStatus status)
+                                             PackageStatus status,
+                                             std::int64_t now)
 {
     Package* package = trackingCode.empty() ? nullptr : index_.search(trackingCode);
     if (package == nullptr)
@@ -105,11 +106,15 @@ OperationResult TrackingEngine::updateStatus(const std::string& trackingCode,
     }
 
     package->status = status;
+    if (now != 0)
+    {
+        package->updatedAt = now;
+    }
     return OperationResult::OK;
 }
 
 OperationResult TrackingEngine::updatePaymentStatus(
-    const std::string& trackingCode, PaymentStatus status)
+    const std::string& trackingCode, PaymentStatus status, std::int64_t now)
 {
     Package* package = trackingCode.empty() ? nullptr : index_.search(trackingCode);
     if (package == nullptr)
@@ -124,6 +129,10 @@ OperationResult TrackingEngine::updatePaymentStatus(
     }
 
     package->paymentStatus = status;
+    if (now != 0)
+    {
+        package->updatedAt = now;
+    }
     return OperationResult::OK;
 }
 
