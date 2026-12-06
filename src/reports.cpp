@@ -4,6 +4,7 @@
 
 #include "nodedispatch/reports.hpp"
 
+#include <algorithm>
 #include <map.hpp>
 
 namespace nodedispatch {
@@ -62,17 +63,10 @@ Designar::DynArray<AgencyTotals> Reports::byAgency() const
         out.append(Designar::value(*it));
     }
 
-    for (std::size_t i = 1; i < out.size(); ++i)
-    {
-        const AgencyTotals key = out[i];
-        std::size_t j = i;
-        while (j > 0 && key.agencyId < out[j - 1].agencyId)
-        {
-            out[j] = out[j - 1];
-            --j;
-        }
-        out[j] = key;
-    }
+    std::sort(out.begin(), out.end(),
+              [](const AgencyTotals& a, const AgencyTotals& b) {
+                  return a.agencyId < b.agencyId;
+              });
 
     return out;
 }

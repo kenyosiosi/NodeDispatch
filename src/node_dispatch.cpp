@@ -8,6 +8,7 @@
 
 #include "nodedispatch/node_dispatch.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <ctime>
 #include <fstream>
@@ -190,15 +191,6 @@ bool NodeDispatch::registerPackage(const Package& pkg)
 {
     Package package = pkg;
 
-    // Codigo vacio: se genera uno con el formato ND-AAAAMMDD-NNNNNN (N2).
-    if (package.trackingCode.empty())
-    {
-        if (codes_.next(nowSeconds(), package.trackingCode) != OperationResult::OK)
-        {
-            return false;
-        }
-    }
-
     if (package.weightKg <= 0.0)
     {
         return false;
@@ -224,6 +216,20 @@ bool NodeDispatch::registerPackage(const Package& pkg)
     if (!agencies_.findAgency(package.targetAgencyId).has_value())
     {
         return false;
+    }
+
+    // Codigo vacio: se genera uno con el formato ND-AAAAMMDD-NNNNNN (N2). Tras
+    // load() el generador no conoce los codigos ya usados, asi que se saltan
+    // los que existan en el engine.
+    if (package.trackingCode.empty())
+    {
+        do
+        {
+            if (codes_.next(nowSeconds(), package.trackingCode) != OperationResult::OK)
+            {
+                return false;
+            }
+        } while (packages_.contains(package.trackingCode));
     }
 
     // Regla del SDD 5.2: el tipo de pago fija el estado inicial del cobro.
@@ -262,7 +268,8 @@ std::optional<Package> NodeDispatch::trackPackage(const std::string& trackingCod
 bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
                                        PaymentStatus status)
 {
-    if (packages_.updatePaymentStatus(trackingCode, status) != OperationResult::OK)
+    if (packages_.updatePaymentStatus(trackingCode, status, nowSeconds()) !=
+        OperationResult::OK)
     {
         return false;
     }
@@ -273,6 +280,14 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
         return false;
     }
 
+    // Si la cola ya lo habia descartado por impago, vuelve a entrar al cobrarse.
+    // Si aun conserva su entrada, la eliminacion perezosa descarta la copia.
+    if (status == PaymentStatus::PAID &&
+        package->status == PackageStatus::AT_LOCAL_AGENCY)
+    {
+        queues_.enqueue(makeEntry(*package));
+    }
+
     logEvent(audit_, trackingCode, package->status,
              std::string("Pago: ") + nameOf(status));
     return true;
@@ -281,7 +296,8 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
 bool NodeDispatch::updatePackageStatus(const std::string& trackingCode,
                                        PackageStatus status)
 {
-    if (packages_.updateStatus(trackingCode, status) != OperationResult::OK)
+    if (packages_.updateStatus(trackingCode, status, nowSeconds()) !=
+        OperationResult::OK)
     {
         return false;
     }
@@ -323,9 +339,8 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
     }
 
     // Los paquetes que no se pueden despachar (por ejemplo, Cobro Destino sin
-    // pagar) se apartan y se devuelven a la cola al final, para que no bloqueen
-    // a los que si pueden salir.
-    Designar::DynArray<DispatchEntry> skipped;
+    // pagar) se descartan de la cola: al cobrarse vuelven a entrar. Asi una
+    // mora grande no se recorre en cada despacho.
     const std::size_t attempts = queues_.size(agencyId);
 
     std::optional<Package> dispatched;
@@ -349,10 +364,10 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
                 ? PackageStatus::OUT_FOR_DELIVERY
                 : PackageStatus::DELIVERED;
 
-        if (packages_.updateStatus(entry->trackingCode, next) != OperationResult::OK)
+        if (packages_.updateStatus(entry->trackingCode, next, nowSeconds()) !=
+            OperationResult::OK)
         {
-            skipped.append(*entry); // sigue elegible cuando se cobre
-            continue;
+            continue; // impago: updatePaymentStatus lo reencola al cobrarse
         }
 
         inventory_.remove(agencyId, entry->trackingCode);
@@ -362,11 +377,6 @@ std::optional<Package> NodeDispatch::dispatchNextPackage(const std::string& agen
 
         dispatched = packages_.find(entry->trackingCode);
         break;
-    }
-
-    for (std::size_t i = 0; i < skipped.size(); ++i)
-    {
-        queues_.enqueue(skipped[i]);
     }
 
     return dispatched;
@@ -420,22 +430,6 @@ std::int64_t NodeDispatch::totalRevenueCents() const
 // --- Persistencia (S4.2) -----------------------------------------------------
 
 namespace {
-
-template <typename T, typename Less>
-void insertionSort(Designar::DynArray<T>& items, Less less)
-{
-    for (std::size_t i = 1; i < items.size(); ++i)
-    {
-        const T key = items[i];
-        std::size_t j = i;
-        while (j > 0 && less(key, items[j - 1]))
-        {
-            items[j] = items[j - 1];
-            --j;
-        }
-        items[j] = key;
-    }
-}
 
 void writeAgency(std::ostream& out, const Agency& agency)
 {
@@ -510,7 +504,7 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     Designar::DynArray<Client> clients = clients_.all();
-    insertionSort(clients, [](const Client& a, const Client& b) {
+    std::sort(clients.begin(), clients.end(), [](const Client& a, const Client& b) {
         return a.nationalId < b.nationalId;
     });
     for (std::size_t i = 0; i < clients.size(); ++i)
@@ -519,7 +513,7 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     Designar::DynArray<Package> packages = packages_.all();
-    insertionSort(packages, [](const Package& a, const Package& b) {
+    std::sort(packages.begin(), packages.end(), [](const Package& a, const Package& b) {
         return a.trackingCode < b.trackingCode;
     });
     for (std::size_t i = 0; i < packages.size(); ++i)
@@ -705,6 +699,14 @@ bool NodeDispatch::load(const std::string& path)
             package.serviceLevel = static_cast<ServiceLevel>(serviceLevelValue);
             package.status = static_cast<PackageStatus>(statusValue);
             package.returnReason = static_cast<ReturnReason>(returnReasonValue);
+
+            // La regla COD del SDD 5.2 tambien muerde al cargar: un archivo
+            // editado a mano no puede publicar una entrega impaga.
+            if (package.status == PackageStatus::DELIVERED &&
+                package.paymentStatus != PaymentStatus::PAID)
+            {
+                return false;
+            }
 
             packageData.append(package);
         }
