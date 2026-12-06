@@ -8,6 +8,7 @@
 
 #include "nodedispatch/node_dispatch.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <ctime>
 #include <fstream>
@@ -434,22 +435,6 @@ std::int64_t NodeDispatch::totalRevenueCents() const
 
 namespace {
 
-template <typename T, typename Less>
-void insertionSort(Designar::DynArray<T>& items, Less less)
-{
-    for (std::size_t i = 1; i < items.size(); ++i)
-    {
-        const T key = items[i];
-        std::size_t j = i;
-        while (j > 0 && less(key, items[j - 1]))
-        {
-            items[j] = items[j - 1];
-            --j;
-        }
-        items[j] = key;
-    }
-}
-
 void writeAgency(std::ostream& out, const Agency& agency)
 {
     out << "AGENCY|" << quoted(agency.id) << '|' << quoted(agency.name) << '|'
@@ -523,7 +508,7 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     Designar::DynArray<Client> clients = clients_.all();
-    insertionSort(clients, [](const Client& a, const Client& b) {
+    std::sort(clients.begin(), clients.end(), [](const Client& a, const Client& b) {
         return a.nationalId < b.nationalId;
     });
     for (std::size_t i = 0; i < clients.size(); ++i)
@@ -532,7 +517,7 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     Designar::DynArray<Package> packages = packages_.all();
-    insertionSort(packages, [](const Package& a, const Package& b) {
+    std::sort(packages.begin(), packages.end(), [](const Package& a, const Package& b) {
         return a.trackingCode < b.trackingCode;
     });
     for (std::size_t i = 0; i < packages.size(); ++i)
@@ -718,6 +703,14 @@ bool NodeDispatch::load(const std::string& path)
             package.serviceLevel = static_cast<ServiceLevel>(serviceLevelValue);
             package.status = static_cast<PackageStatus>(statusValue);
             package.returnReason = static_cast<ReturnReason>(returnReasonValue);
+
+            // La regla COD del SDD 5.2 tambien muerde al cargar: un archivo
+            // editado a mano no puede publicar una entrega impaga.
+            if (package.status == PackageStatus::DELIVERED &&
+                package.paymentStatus != PaymentStatus::PAID)
+            {
+                return false;
+            }
 
             packageData.append(package);
         }
