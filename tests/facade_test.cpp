@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // NodeDispatch - S1.6 Contrato publico de la fachada
 //
-// El SDD 7 define 15 metodos y este archivo los fija por contrato. La prueba es
+// El SDD 7 fija el contrato de la fachada y este archivo lo fija por contrato. La prueba es
 // casi toda en tiempo de compilacion: si alguien cambia un tipo de retorno, un
 // `const` o el orden de los parametros, la compilacion falla aqui y no tres
 // modulos mas adelante.
@@ -47,6 +47,29 @@ using RegisterClient = bool (NodeDispatch::*)(const Client&);
 static_assert(std::is_same<decltype(&NodeDispatch::registerClient), RegisterClient>::value,
               "registerClient debe devolver bool");
 
+// Clientes editables (S4.10): la cedula es la clave y no se puede cambiar.
+using FindClient = std::optional<Client> (NodeDispatch::*)(const std::string&) const;
+static_assert(std::is_same<decltype(&NodeDispatch::findClient), FindClient>::value,
+              "findClient debe devolver una copia opcional y ser const");
+
+using ListClients = Designar::DynArray<Client> (NodeDispatch::*)() const;
+static_assert(std::is_same<decltype(&NodeDispatch::listClients), ListClients>::value,
+              "listClients debe devolver copias, no punteros internos");
+
+using UpdateClient = bool (NodeDispatch::*)(const Client&);
+static_assert(std::is_same<decltype(&NodeDispatch::updateClient), UpdateClient>::value,
+              "updateClient debe devolver bool y recibir el cliente completo");
+
+// --- Jerarquia (S4.10) ------------------------------------------------------
+using ListAgencies = Designar::DynArray<Agency> (NodeDispatch::*)() const;
+static_assert(std::is_same<decltype(&NodeDispatch::listAgencies), ListAgencies>::value,
+              "listAgencies debe devolver copias");
+
+using RenameAgency = bool (NodeDispatch::*)(const std::string&, const std::string&,
+                                            const Address&);
+static_assert(std::is_same<decltype(&NodeDispatch::renameAgency), RenameAgency>::value,
+              "renameAgency no debe aceptar un cambio de ID ni de padre");
+
 // --- Paquetes ---------------------------------------------------------------
 using RegisterPackage = bool (NodeDispatch::*)(const Package&);
 static_assert(std::is_same<decltype(&NodeDispatch::registerPackage), RegisterPackage>::value,
@@ -67,6 +90,15 @@ static_assert(std::is_same<decltype(&NodeDispatch::updatePackageStatus), UpdateS
 using CancelPackage = bool (NodeDispatch::*)(const std::string&);
 static_assert(std::is_same<decltype(&NodeDispatch::cancelPackage), CancelPackage>::value,
               "cancelPackage debe devolver bool");
+
+// --- Trazabilidad (S4.10) ---------------------------------------------------
+using ScanPackage = bool (NodeDispatch::*)(const std::string&, const std::string&);
+static_assert(std::is_same<decltype(&NodeDispatch::scanPackage), ScanPackage>::value,
+              "scanPackage debe devolver bool y recibir codigo y sede");
+
+using PackageHistory = Designar::DynArray<PackageEvent> (NodeDispatch::*)(const std::string&) const;
+static_assert(std::is_same<decltype(&NodeDispatch::packageHistory), PackageHistory>::value,
+              "packageHistory debe devolver copias de los eventos");
 
 // --- Despacho ---------------------------------------------------------------
 using DispatchNext = std::optional<Package> (NodeDispatch::*)(const std::string&);

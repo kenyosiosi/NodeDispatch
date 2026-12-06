@@ -43,6 +43,23 @@ bool ClientIndex::contains(const std::string& nationalId) const
     return !nationalId.empty() && index_.search(nationalId) != nullptr;
 }
 
+OperationResult ClientIndex::update(const Client& client)
+{
+    if (client.nationalId.empty())
+    {
+        return OperationResult::INVALID_INPUT;
+    }
+
+    Client* found = index_.search(client.nationalId);
+    if (found == nullptr)
+    {
+        return OperationResult::NOT_FOUND;
+    }
+
+    *found = client; // misma clave: no hay rehashing ni hueco
+    return OperationResult::OK;
+}
+
 bool ClientIndex::remove(const std::string& nationalId)
 {
     return !nationalId.empty() && index_.remove(nationalId);

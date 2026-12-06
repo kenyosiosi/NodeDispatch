@@ -39,6 +39,10 @@ public:
     // Copia segura: nunca devuelve un puntero al dato interno.
     std::optional<Client> find(const std::string& nationalId) const;
 
+    // Reemplaza los datos del cliente. La cedula (clave) no cambia: se busca
+    // por `client.nationalId` y se sobrescriben los demas campos.
+    OperationResult update(const Client& client);
+
     bool contains(const std::string& nationalId) const;
 
     bool remove(const std::string& nationalId);

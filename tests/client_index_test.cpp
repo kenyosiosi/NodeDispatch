@@ -124,4 +124,24 @@ TEST_CASE("ClientIndex sostiene mil clientes (N1)")
     }
 }
 
+TEST_CASE("ClientIndex actualiza los datos sin tocar la clave (N1)")
+{
+    ClientIndex index;
+    index.add(makeClient("V-12345678", "Ana"));
+
+    Client corregido = makeClient("V-12345678", "Ana Maria");
+    corregido.phone = "+58-414-9999999";
+    CHECK(index.update(corregido) == OperationResult::OK);
+
+    const auto found = index.find("V-12345678");
+    REQUIRE(found.has_value());
+    CHECK(found->firstName == "Ana Maria");
+    CHECK(found->phone == "+58-414-9999999");
+    CHECK(index.size() == 1);
+
+    CHECK(index.update(makeClient("V-404", "Nadie")) == OperationResult::NOT_FOUND);
+    CHECK(index.update(makeClient("", "Sin cedula")) == OperationResult::INVALID_INPUT);
+    CHECK(index.size() == 1);
+}
+
 } // TEST_SUITE

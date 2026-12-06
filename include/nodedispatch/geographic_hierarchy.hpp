@@ -46,6 +46,12 @@ public:
     OperationResult addAgency(const Agency& agency,
                               const std::string& parentId = "");
 
+    // Cambia nombre y ubicacion de una agencia existente. No toca el ID ni el
+    // padre: mover un nodo romperia el indice y el arbol.
+    // Devuelve NOT_FOUND (ID inexistente) o INVALID_INPUT (nombre vacio).
+    OperationResult renameAgency(const std::string& id, const std::string& name,
+                                 const Address& location);
+
     // Elimina todo el arbol y vacia el indice.
     void clear();
 
