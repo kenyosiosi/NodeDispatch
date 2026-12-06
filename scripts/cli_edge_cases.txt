@@ -19,6 +19,9 @@ package track ND-900002
 # --- Rechazos de registerPackage (SDD 5.2) ---
 package register ND-900001 AG-CCS-CH V-1 V-2 1500 PREPAID AGENCY
 package register ND-900003 AG-CCS-CH V-1 V-2 -1 PREPAID AGENCY
+# Importe no numerico: no debe tumbar la CLI (S3.11).
+package register ND-900010 AG-CCS-CH V-1 V-2 abc PREPAID AGENCY
+package register ND-900011 AG-CCS-CH V-1 V-2 12abc PREPAID AGENCY
 package register ND-900004 AG-NOEXISTE V-1 V-2 100 PREPAID AGENCY
 package register ND-900005 AG-CCS-CH V-NOEXISTE V-2 100 PREPAID AGENCY
 package register ND-900006 AG-CCS-CH V-1 V-NOEXISTE 100 PREPAID AGENCY
