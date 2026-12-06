@@ -119,15 +119,21 @@ std::string money(std::int64_t cents)
     return out.str();
 }
 
+// localtime_r no existe en MSVC; localtime_s tiene los argumentos al reves.
+void toLocalTime(std::time_t when, std::tm& out)
+{
+#if defined(_WIN32)
+    localtime_s(&out, &when);
+#else
+    localtime_r(&when, &out);
+#endif
+}
+
 std::string timestamp(std::int64_t seconds)
 {
     std::time_t when = static_cast<std::time_t>(seconds);
     std::tm local{};
-#if defined(_WIN32)
-    localtime_s(&local, &when);
-#else
-    localtime_r(&when, &local);
-#endif
+    toLocalTime(when, local);
 
     char buffer[32];
     std::strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M", &local);
@@ -401,7 +407,7 @@ std::string GuiModel::generateCode()
 {
     std::time_t now = std::time(nullptr);
     std::tm local{};
-    localtime_r(&now, &local);
+    toLocalTime(now, local);
 
     char day[16];
     std::strftime(day, sizeof day, "%Y%m%d", &local);
