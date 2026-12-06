@@ -2,9 +2,8 @@
 // NodeDispatch - Modelo de presentacion para la demo SFML (S4.1)
 //
 // Expone un subconjunto de la fachada NodeDispatch con tipos de retorno
-// amigables para la capa grafica (std::string, bool). No incluye SFML,
-// STL ni punto flotante en la cabecera: solo <string>, <optional> y
-// <cstdint>. SFML solo ve strings ya formateados.
+// amigables para la capa grafica (std::string, bool). Incluye la fachada por
+// valor: SFML solo ve strings ya formateados y el modelo no maneja punteros.
 // -----------------------------------------------------------------------------
 
 #pragma once
@@ -13,9 +12,9 @@
 #include <optional>
 #include <string>
 
-namespace nodedispatch {
+#include "nodedispatch/node_dispatch.hpp"
 
-class NodeDispatch;  // fachada; se incluye solo en el .cpp
+namespace nodedispatch {
 
 class GuiModel {
 public:
@@ -53,17 +52,8 @@ public:
     // Arbol indentado con nombres, sin depthOf (usa findAgency + parentId).
     std::string agencyTree() const;
 
-    ~GuiModel();
-
-    // Posee un NodeDispatch con new: copiar o mover duplicaria el puntero y
-    // provocaria un doble delete.
-    GuiModel(const GuiModel&) = delete;
-    GuiModel& operator=(const GuiModel&) = delete;
-    GuiModel(GuiModel&&) = delete;
-    GuiModel& operator=(GuiModel&&) = delete;
-
 private:
-    NodeDispatch* app_;  // definido en .cpp para ocultar la fachada
+    NodeDispatch app_;
 };
 
 } // namespace nodedispatch
