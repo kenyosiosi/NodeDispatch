@@ -1,69 +1,140 @@
 // -----------------------------------------------------------------------------
-// NodeDispatch - Modelo de presentacion para la demo SFML (S4.1)
+// NodeDispatch - Modelo de presentacion de la GUI (S4.1)
 //
-// Expone un subconjunto de la fachada NodeDispatch con tipos de retorno
-// amigables para la capa grafica (std::string, bool). No incluye SFML,
-// STL ni punto flotante en la cabecera: solo <string>, <optional> y
-// <cstdint>. SFML solo ve strings ya formateados.
+// Adapta la fachada NodeDispatch a la capa grafica: devuelve texto ya en
+// espanol y filas listas para dibujar. La GUI nunca ve la fachada ni SFML ve
+// tipos del dominio.
+//
+// El modelo arranca con datos de demostracion y persiste en `nodedispatch.dat`.
 // -----------------------------------------------------------------------------
 
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <string>
+#include <vector>
 
 namespace nodedispatch {
 
 class NodeDispatch;  // fachada; se incluye solo en el .cpp
 
+// Acciones sobre un paquete que ya existe.
+enum class GuiAction {
+    OUT_FOR_DELIVERY,
+    DELIVER,
+    RETURN,
+    CANCEL,
+    MARK_PAID
+};
+
+// Filas de las tablas de la GUI. Todo viene formateado salvo el importe, que
+// se deja en centavos para que quien dibuje decida el formato.
+struct ClientRow {
+    std::string nationalId;
+    std::string firstName;
+    std::string lastName;
+    std::string phone;
+    std::string address;
+};
+
+struct AgencyRow {
+    std::string id;
+    std::string name;
+    std::string parentId;
+};
+
+struct PackageRow {
+    std::string code;
+    std::string status;
+    std::string payment;
+    std::string agency;
+    std::string total;  // ya formateado: "1.500,00"
+};
+
+struct HistoryRow {
+    std::string when;
+    std::string status;
+    std::string agency;
+    std::string note;
+};
+
 class GuiModel {
 public:
-    // Crea una instancia con datos de demostracion: 5 agencias, 2 clientes,
-    // 2 paquetes (uno PREPAID y otro COD HOME).
+    // Siembra los datos de demostracion. La GUI llama a load() al arrancar.
     GuiModel();
+    ~GuiModel();
 
-    // --- Pantalla 1: Registrar -----------------------------------------------
-    // Registra remitente y destinatario (si no existen) y el paquete.
-    // Devuelve mensaje de exito ("OK <codigo>") o motivo del rechazo.
-    std::string registerPackage(std::string trackingCode,
-                                std::string agencyId,
-                                std::string senderId,
-                                std::string receiverId,
+    // --- Clientes -----------------------------------------------------------
+    std::string addClient(const std::string& nationalId,
+                          const std::string& firstName,
+                          const std::string& lastName,
+                          const std::string& phone,
+                          const std::string& address);
+    // La cedula identifica; no se cambia.
+    std::string editClient(const std::string& nationalId,
+                           const std::string& firstName,
+                           const std::string& lastName,
+                           const std::string& phone,
+                           const std::string& address);
+    std::vector<ClientRow> clients() const;
+
+    // --- Agencias -----------------------------------------------------------
+    std::string addAgency(const std::string& id, const std::string& name,
+                          const std::string& parentId);
+    // Solo cambia el nombre; la ubicacion se conserva.
+    std::string renameAgency(const std::string& id, const std::string& name);
+    std::vector<AgencyRow> agencies() const;
+    // Arbol indentado con nombres (raiz incluida).
+    std::string agencyTree() const;
+
+    // --- Paquetes -----------------------------------------------------------
+    std::string registerPackage(const std::string& trackingCode,
+                                const std::string& agencyId,
+                                const std::string& senderId,
+                                const std::string& receiverId,
+                                double weightKg,
                                 std::int64_t baseCents,
                                 bool isCod,
                                 bool homeDelivery,
                                 int serviceLevel);
+    // Codigo libre del formato ND-AAAAMMDD-NNNNNN.
+    std::string generateCode();
 
-    // --- Pantalla 2: Rastrear ------------------------------------------------
-    // Devuelve una linea legible: estado, pago, agencia, totalCents.
-    // Si el codigo no existe, devuelve mensaje de error (sin lanzar).
-    std::string track(const std::string& trackingCode) const;
+    std::vector<PackageRow> packages() const;
 
-    // --- Pantalla 3: Despachar -----------------------------------------------
-    // Llama a dispatchNextPackage y describe el resultado.
+    // Escaneo fisico en una sede.
+    std::string scan(const std::string& trackingCode,
+                     const std::string& agencyId);
+
+    std::string operate(const std::string& trackingCode, GuiAction action);
+
+    // Saca de la cola de la agencia el paquete mas urgente.
     std::string dispatch(const std::string& agencyId);
 
-    // --- Pantalla 4: Reportes ------------------------------------------------
-    std::string revenueReport() const;
-    std::string statusReport() const;
-    std::string agencyReport(const std::string& agencyId) const;
+    // Resumen de una linea; "No existe..." si el codigo no esta.
+    std::string track(const std::string& trackingCode) const;
+    std::vector<HistoryRow> history(const std::string& trackingCode) const;
 
-    // --- Arbol de agencias (para Despachar) ----------------------------------
-    // Arbol indentado con nombres, sin depthOf (usa findAgency + parentId).
-    std::string agencyTree() const;
+    // --- Reportes -----------------------------------------------------------
+    std::string revenue() const;
+    std::vector<std::string> statusCounts() const;
+    std::vector<std::string> agencyTotals() const;
 
-    ~GuiModel();
+    // --- Persistencia -------------------------------------------------------
+    bool save() const;
+    bool load();
+    void resetDemo();
 
-    // Posee un NodeDispatch con new: copiar o mover duplicaria el puntero y
-    // provocaria un doble delete.
     GuiModel(const GuiModel&) = delete;
     GuiModel& operator=(const GuiModel&) = delete;
     GuiModel(GuiModel&&) = delete;
     GuiModel& operator=(GuiModel&&) = delete;
 
 private:
+    void seed();
+
     NodeDispatch* app_;  // definido en .cpp para ocultar la fachada
+    std::uint64_t sequence_ = 0;
 };
 
 } // namespace nodedispatch

@@ -347,7 +347,7 @@ classDiagram
     %% ---------------------------------------------------------------------
     %% Notas
     %% ---------------------------------------------------------------------
-    note for NodeDispatch "Unica puerta publica: 15 metodos (SDD 7).<br/>Nunca devuelve punteros ni referencias internas."
+    note for NodeDispatch "Unica puerta publica: 22 metodos (SDD 7).<br/>Nunca devuelve punteros ni referencias internas."
     note for GeographicHierarchy "Designar::MTreeNode&lt;Agency&gt; mas<br/>Designar::HashMap&lt;string, MTreeNode&lt;Agency&gt;*&gt;."
     note for TrackingEngine "Designar::HashMap&lt;string, Package&gt;.<br/>Fuente unica de verdad del paquete."
     note for ClientIndex "Designar::HashMap&lt;string, Client&gt;."

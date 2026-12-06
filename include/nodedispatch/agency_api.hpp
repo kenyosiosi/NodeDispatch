@@ -66,6 +66,30 @@ public:
         return readable_->descendants(id);
     }
 
+    // Todas las agencias en orden por niveles desde la raiz (la incluye).
+    Designar::DynArray<Agency> listAgencies() const
+    {
+        const std::optional<Agency> root = readable_->root();
+        if (!root.has_value())
+        {
+            return Designar::DynArray<Agency>();
+        }
+
+        return readable_->levelOrder(root->id);
+    }
+
+    // Cambia nombre y ubicacion. No cambia ID ni padre.
+    bool renameAgency(const std::string& id, const std::string& name,
+                      const Address& location)
+    {
+        if (writable_ == nullptr)
+        {
+            return false; // vista de solo lectura
+        }
+
+        return writable_->renameAgency(id, name, location) == OperationResult::OK;
+    }
+
     // Numero de agencias registradas (reportes y presentacion).
     std::size_t size() const
     {
