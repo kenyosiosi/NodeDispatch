@@ -1,10 +1,12 @@
 // -----------------------------------------------------------------------------
 // NodeDispatch - registerPackage y doble indexacion (S3.1)
 //
-// Seis rechazos y dos normalizaciones, mas la comprobacion de que un paquete
-// que nace en la agencia queda en el inventario ademas de en el engine.
+// Seis rechazos, uno mas por desbordamiento de importe y dos normalizaciones,
+// mas la comprobacion de que un paquete que nace en la agencia queda en el
+// inventario ademas de en el engine.
 // -----------------------------------------------------------------------------
 
+#include <limits>
 #include <string>
 
 #include <doctest/doctest.h>
@@ -85,6 +87,16 @@ TEST_CASE("rechazo 3: importe negativo (S3.1)")
     Fixture f;
     Package p = paquete("ND-1");
     p.baseCents = -1;
+    CHECK_FALSE(f.app.registerPackage(p));
+}
+
+TEST_CASE("rechazo 3b: importe que desbordaria totalCents (S3.1)")
+{
+    Fixture f;
+    Package p = paquete("ND-1");
+    p.deliveryMethod = DeliveryMethod::HOME_DELIVERY;
+    p.deliverySurchargeCents = 250;
+    p.baseCents = std::numeric_limits<std::int64_t>::max() - 100;
     CHECK_FALSE(f.app.registerPackage(p));
 }
 

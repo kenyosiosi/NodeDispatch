@@ -13,6 +13,7 @@
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <locale>
 #include <sstream>
 #include <string>
@@ -85,57 +86,48 @@ void logEvent(AuditLog& log, const std::string& trackingCode, PackageStatus stat
     log.append(event);
 }
 
-// --- Codec del snapshot ND1 (S4.2) ----------------------------------------
-
-struct NameValue
+// totalCents suma base y recargo en un int64_t: la base no puede acercarse
+// tanto a INT64_MAX que la suma desborde.
+bool moneyFits(std::int64_t baseCents, std::int64_t surchargeCents)
 {
-    int value;
-    const char* name;
-};
-
-const NameValue kPaymentType[] = {{0, "PREPAID"}, {1, "CASH_ON_DELIVERY"}};
-const NameValue kPaymentStatus[] = {
-    {0, "PENDING"}, {1, "PAID"}, {2, "FAILED"}};
-const NameValue kDeliveryMethod[] = {{0, "AGENCY_PICKUP"}, {1, "HOME_DELIVERY"}};
-const NameValue kServiceLevel[] = {
-    {1, "EXPRESS_24H"}, {2, "PRIORITY"}, {3, "STANDARD"}};
-const NameValue kPackageStatus[] = {{0, "REGISTERED"}, {1, "IN_TRANSIT"},
-                                    {2, "AT_LOCAL_AGENCY"}, {3, "OUT_FOR_DELIVERY"},
-                                    {4, "DELIVERED"}, {5, "RETURNED"}};
-const NameValue kReturnReason[] = {{0, "NONE"}, {1, "PAYMENT_FAILED"},
-                                   {2, "RECIPIENT_ABSENT"}, {3, "CANCELLED"}};
-
-template <std::size_t N>
-const char* lookupName(const NameValue (&table)[N], int value)
-{
-    for (std::size_t i = 0; i < N; ++i)
-    {
-        if (table[i].value == value)
-        {
-            return table[i].name;
-        }
-    }
-    return nullptr;
+    return baseCents <= std::numeric_limits<std::int64_t>::max() - surchargeCents;
 }
 
-template <std::size_t N>
-bool lookupValue(const NameValue (&table)[N], const std::string& name, int& out)
+// --- Codec del snapshot ND1 (S4.2) ----------------------------------------
+
+// Escapa saltos de linea, retorno de carro y la barra invertida dentro de
+// std::quoted para que load() pueda leer el registro en una sola linea y para
+// que el desescape sea reversible.
+std::string escapeForSnapshot(const std::string& text)
 {
-    for (std::size_t i = 0; i < N; ++i)
+    std::string out;
+    out.reserve(text.size() + 4);
+    for (char c : text)
     {
-        if (name == table[i].name)
+        if (c == '\\')
         {
-            out = table[i].value;
-            return true;
+            out += "\\\\";
+        }
+        else if (c == '\n')
+        {
+            out += "\\n";
+        }
+        else if (c == '\r')
+        {
+            out += "\\r";
+        }
+        else
+        {
+            out += c;
         }
     }
-    return false;
+    return out;
 }
 
 std::string quoted(const std::string& text)
 {
     std::ostringstream out;
-    out << std::quoted(text);
+    out << std::quoted(escapeForSnapshot(text));
     return out.str();
 }
 
@@ -180,6 +172,91 @@ bool splitFields(const std::string& line, Designar::DynArray<std::string>& field
 
     fields.append(current);
     return true;
+}
+
+// Deshace el escape de \\, \n y \r que hace escapeForSnapshot al guardar.
+std::string unescapeFromSnapshot(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '\\' && i + 1 < text.size())
+        {
+            char next = text[i + 1];
+            if (next == '\\')
+            {
+                out += '\\';
+                ++i;
+                continue;
+            }
+            if (next == 'n')
+            {
+                out += '\n';
+                ++i;
+                continue;
+            }
+            if (next == 'r')
+            {
+                out += '\r';
+                ++i;
+                continue;
+            }
+        }
+        out += text[i];
+    }
+    return out;
+}
+
+// Helpers para parsear enums desde string (inverso de nameOf).
+bool parsePaymentType(const std::string& s, PaymentType& out)
+{
+    if (s == "PREPAID") { out = PaymentType::PREPAID; return true; }
+    if (s == "CASH_ON_DELIVERY") { out = PaymentType::CASH_ON_DELIVERY; return true; }
+    return false;
+}
+
+bool parsePaymentStatus(const std::string& s, PaymentStatus& out)
+{
+    if (s == "PENDING") { out = PaymentStatus::PENDING; return true; }
+    if (s == "PAID") { out = PaymentStatus::PAID; return true; }
+    if (s == "FAILED") { out = PaymentStatus::FAILED; return true; }
+    return false;
+}
+
+bool parseDeliveryMethod(const std::string& s, DeliveryMethod& out)
+{
+    if (s == "AGENCY_PICKUP") { out = DeliveryMethod::AGENCY_PICKUP; return true; }
+    if (s == "HOME_DELIVERY") { out = DeliveryMethod::HOME_DELIVERY; return true; }
+    return false;
+}
+
+bool parseServiceLevel(const std::string& s, ServiceLevel& out)
+{
+    if (s == "EXPRESS_24H") { out = ServiceLevel::EXPRESS_24H; return true; }
+    if (s == "PRIORITY") { out = ServiceLevel::PRIORITY; return true; }
+    if (s == "STANDARD") { out = ServiceLevel::STANDARD; return true; }
+    return false;
+}
+
+bool parsePackageStatus(const std::string& s, PackageStatus& out)
+{
+    if (s == "REGISTERED") { out = PackageStatus::REGISTERED; return true; }
+    if (s == "IN_TRANSIT") { out = PackageStatus::IN_TRANSIT; return true; }
+    if (s == "AT_LOCAL_AGENCY") { out = PackageStatus::AT_LOCAL_AGENCY; return true; }
+    if (s == "OUT_FOR_DELIVERY") { out = PackageStatus::OUT_FOR_DELIVERY; return true; }
+    if (s == "DELIVERED") { out = PackageStatus::DELIVERED; return true; }
+    if (s == "RETURNED") { out = PackageStatus::RETURNED; return true; }
+    return false;
+}
+
+bool parseReturnReason(const std::string& s, ReturnReason& out)
+{
+    if (s == "NONE") { out = ReturnReason::NONE; return true; }
+    if (s == "PAYMENT_FAILED") { out = ReturnReason::PAYMENT_FAILED; return true; }
+    if (s == "RECIPIENT_ABSENT") { out = ReturnReason::RECIPIENT_ABSENT; return true; }
+    if (s == "CANCELLED") { out = ReturnReason::CANCELLED; return true; }
+    return false;
 }
 
 bool parseInt64(const std::string& text, std::int64_t& out)
@@ -282,12 +359,27 @@ bool NodeDispatch::registerPackage(const Package& pkg)
         return false;
     }
 
-    if (package.weightKg <= 0.0)
+    // Rechaza NaN, infinito y peso no positivo.
+    if (!(package.weightKg > 0.0))
+    {
+        return false;
+    }
+
+    // Rechaza estados finales que solo se alcanzan por transiciones validadas.
+    if (package.status == PackageStatus::DELIVERED ||
+        package.status == PackageStatus::OUT_FOR_DELIVERY ||
+        package.status == PackageStatus::RETURNED)
     {
         return false;
     }
 
     if (package.baseCents < 0 || package.deliverySurchargeCents < 0)
+    {
+        return false;
+    }
+
+    // totalCents suma base y recargo: una base pegada a INT64_MAX desborda.
+    if (!moneyFits(package.baseCents, package.deliverySurchargeCents))
     {
         return false;
     }
@@ -359,6 +451,13 @@ std::optional<Package> NodeDispatch::trackPackage(const std::string& trackingCod
 bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
                                        PaymentStatus status)
 {
+    const std::optional<Package> oldPackage = packages_.find(trackingCode);
+    if (!oldPackage.has_value())
+    {
+        return false;
+    }
+    const PaymentStatus oldStatus = oldPackage->paymentStatus;
+
     if (packages_.updatePaymentStatus(trackingCode, status, nowSeconds()) !=
         OperationResult::OK)
     {
@@ -371,9 +470,11 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
         return false;
     }
 
-    // Si la cola ya lo habia descartado por impago, vuelve a entrar al cobrarse.
-    // Si aun conserva su entrada, la eliminacion perezosa descarta la copia.
-    if (status == PaymentStatus::PAID &&
+    // Solo reencola si hubo un cambio real PENDING -> PAID y el paquete
+    // esta en la agencia. Evita entradas duplicadas en la cola por pagos
+    // repetidos (no-op).
+    if (oldStatus == PaymentStatus::PENDING &&
+        status == PaymentStatus::PAID &&
         package->status == PackageStatus::AT_LOCAL_AGENCY)
     {
         queues_.enqueue(makeEntry(*package));
@@ -618,19 +719,19 @@ void writePackage(std::ostream& out, const Package& package)
     weight << std::setprecision(std::numeric_limits<double>::max_digits10) << package.weightKg;
 
     out << weight.str() << '|' << package.baseCents << '|' << package.deliverySurchargeCents
-        << '|' << lookupName(kPaymentType, static_cast<int>(package.paymentType))
-        << '|' << lookupName(kPaymentStatus, static_cast<int>(package.paymentStatus))
-        << '|' << lookupName(kDeliveryMethod, static_cast<int>(package.deliveryMethod))
-        << '|' << lookupName(kServiceLevel, static_cast<int>(package.serviceLevel))
-        << '|' << lookupName(kPackageStatus, static_cast<int>(package.status))
-        << '|' << lookupName(kReturnReason, static_cast<int>(package.returnReason))
+        << '|' << nameOf(package.paymentType)
+        << '|' << nameOf(package.paymentStatus)
+        << '|' << nameOf(package.deliveryMethod)
+        << '|' << nameOf(package.serviceLevel)
+        << '|' << nameOf(package.status)
+        << '|' << nameOf(package.returnReason)
         << '|' << package.createdAt << '|' << package.updatedAt << '\n';
 }
 
 void writeEvent(std::ostream& out, const PackageEvent& event)
 {
     out << "EVENT|" << quoted(event.trackingCode) << '|'
-        << lookupName(kPackageStatus, static_cast<int>(event.status)) << '|'
+        << nameOf(event.status) << '|'
         << event.at << '|' << quoted(event.agencyId) << '|' << quoted(event.note)
         << '\n';
 }
@@ -639,7 +740,8 @@ void writeEvent(std::ostream& out, const PackageEvent& event)
 
 bool NodeDispatch::save(const std::string& path) const
 {
-    std::ofstream out(path, std::ios::binary);
+    const std::string tmpPath = path + ".tmp";
+    std::ofstream out(tmpPath, std::ios::binary);
     if (!out)
     {
         return false;
@@ -689,7 +791,20 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     out.flush();
-    return out.good();
+    if (!out.good())
+    {
+        std::remove(tmpPath.c_str());
+        return false;
+    }
+
+    out.close();
+    if (std::rename(tmpPath.c_str(), path.c_str()) != 0)
+    {
+        std::remove(tmpPath.c_str());
+        return false;
+    }
+
+    return true;
 }
 
 bool NodeDispatch::load(const std::string& path)
@@ -753,14 +868,14 @@ bool NodeDispatch::load(const std::string& path)
             }
 
             Agency agency;
-            agency.id = fields[1];
-            agency.name = fields[2];
-            agency.location.state = fields[3];
-            agency.location.city = fields[4];
-            agency.location.exactAddress = fields[5];
-            agency.location.postalCode = fields[6];
+            agency.id = unescapeFromSnapshot(fields[1]);
+            agency.name = unescapeFromSnapshot(fields[2]);
+            agency.location.state = unescapeFromSnapshot(fields[3]);
+            agency.location.city = unescapeFromSnapshot(fields[4]);
+            agency.location.exactAddress = unescapeFromSnapshot(fields[5]);
+            agency.location.postalCode = unescapeFromSnapshot(fields[6]);
 
-            const std::string parentId = fields[7];
+            const std::string parentId = unescapeFromSnapshot(fields[7]);
             if (agency.id.empty() ||
                 agencyIds.insert(agency.id, 0) == nullptr)
             {
@@ -787,14 +902,14 @@ bool NodeDispatch::load(const std::string& path)
             }
 
             Client client;
-            client.nationalId = fields[1];
-            client.firstName = fields[2];
-            client.lastName = fields[3];
-            client.phone = fields[4];
-            client.address.state = fields[5];
-            client.address.city = fields[6];
-            client.address.exactAddress = fields[7];
-            client.address.postalCode = fields[8];
+            client.nationalId = unescapeFromSnapshot(fields[1]);
+            client.firstName = unescapeFromSnapshot(fields[2]);
+            client.lastName = unescapeFromSnapshot(fields[3]);
+            client.phone = unescapeFromSnapshot(fields[4]);
+            client.address.state = unescapeFromSnapshot(fields[5]);
+            client.address.city = unescapeFromSnapshot(fields[6]);
+            client.address.exactAddress = unescapeFromSnapshot(fields[7]);
+            client.address.postalCode = unescapeFromSnapshot(fields[8]);
 
             if (client.nationalId.empty() || clientIds.insert(client.nationalId, 0) == nullptr)
             {
@@ -810,17 +925,17 @@ bool NodeDispatch::load(const std::string& path)
             }
 
             Package package;
-            package.trackingCode = fields[1];
-            package.senderId = fields[2];
-            package.receiverId = fields[3];
-            package.targetAgencyId = fields[4];
+            package.trackingCode = unescapeFromSnapshot(fields[1]);
+            package.senderId = unescapeFromSnapshot(fields[2]);
+            package.receiverId = unescapeFromSnapshot(fields[3]);
+            package.targetAgencyId = unescapeFromSnapshot(fields[4]);
 
-            int paymentTypeValue = 0;
-            int paymentStatusValue = 0;
-            int deliveryMethodValue = 0;
-            int serviceLevelValue = 0;
-            int statusValue = 0;
-            int returnReasonValue = 0;
+            PaymentType paymentType;
+            PaymentStatus paymentStatus;
+            DeliveryMethod deliveryMethod;
+            ServiceLevel serviceLevel;
+            PackageStatus status;
+            ReturnReason returnReason;
 
             if (package.trackingCode.empty() ||
                 packageIds.insert(package.trackingCode, 0) == nullptr ||
@@ -830,15 +945,16 @@ bool NodeDispatch::load(const std::string& path)
                 fields[5].empty() ||
                 !parseInt64(fields[6], package.baseCents) ||
                 !parseInt64(fields[7], package.deliverySurchargeCents) ||
-                !lookupValue(kPaymentType, fields[8], paymentTypeValue) ||
-                !lookupValue(kPaymentStatus, fields[9], paymentStatusValue) ||
-                !lookupValue(kDeliveryMethod, fields[10], deliveryMethodValue) ||
-                !lookupValue(kServiceLevel, fields[11], serviceLevelValue) ||
-                !lookupValue(kPackageStatus, fields[12], statusValue) ||
-                !lookupValue(kReturnReason, fields[13], returnReasonValue) ||
+                !parsePaymentType(fields[8], paymentType) ||
+                !parsePaymentStatus(fields[9], paymentStatus) ||
+                !parseDeliveryMethod(fields[10], deliveryMethod) ||
+                !parseServiceLevel(fields[11], serviceLevel) ||
+                !parsePackageStatus(fields[12], status) ||
+                !parseReturnReason(fields[13], returnReason) ||
                 !parseInt64(fields[14], package.createdAt) ||
                 !parseInt64(fields[15], package.updatedAt) ||
-                package.baseCents < 0 || package.deliverySurchargeCents < 0)
+                package.baseCents < 0 || package.deliverySurchargeCents < 0 ||
+                !moneyFits(package.baseCents, package.deliverySurchargeCents))
             {
                 return false;
             }
@@ -848,18 +964,18 @@ bool NodeDispatch::load(const std::string& path)
                 weightStream.imbue(std::locale::classic());
                 weightStream >> package.weightKg;
                 if (weightStream.fail() || weightStream.peek() != std::char_traits<char>::eof() ||
-                    package.weightKg <= 0.0)
+                    !(package.weightKg > 0.0))
                 {
                     return false;
                 }
             }
 
-            package.paymentType = static_cast<PaymentType>(paymentTypeValue);
-            package.paymentStatus = static_cast<PaymentStatus>(paymentStatusValue);
-            package.deliveryMethod = static_cast<DeliveryMethod>(deliveryMethodValue);
-            package.serviceLevel = static_cast<ServiceLevel>(serviceLevelValue);
-            package.status = static_cast<PackageStatus>(statusValue);
-            package.returnReason = static_cast<ReturnReason>(returnReasonValue);
+            package.paymentType = paymentType;
+            package.paymentStatus = paymentStatus;
+            package.deliveryMethod = deliveryMethod;
+            package.serviceLevel = serviceLevel;
+            package.status = status;
+            package.returnReason = returnReason;
 
             // La regla COD del SDD 5.2 tambien muerde al cargar: un archivo
             // editado a mano no puede publicar una entrega impaga.
@@ -881,21 +997,22 @@ bool NodeDispatch::load(const std::string& path)
             }
 
             PackageEvent event;
-            int statusValue = 0;
+            PackageStatus status;
 
             const bool hasAgency = fields.size() == 6;
-            event.trackingCode = fields[1];
-            event.agencyId = hasAgency ? fields[4] : std::string();
-            event.note = hasAgency ? fields[5] : fields[4];
+            event.trackingCode = unescapeFromSnapshot(fields[1]);
+            event.agencyId = hasAgency ? unescapeFromSnapshot(fields[4]) : std::string();
+            event.note = hasAgency ? unescapeFromSnapshot(fields[5])
+                                   : unescapeFromSnapshot(fields[4]);
 
             if (packageIds.search(event.trackingCode) == nullptr ||
-                !lookupValue(kPackageStatus, fields[2], statusValue) ||
+                !parsePackageStatus(fields[2], status) ||
                 !parseInt64(fields[3], event.at))
             {
                 return false;
             }
 
-            event.status = static_cast<PackageStatus>(statusValue);
+            event.status = status;
             eventData.append(event);
         }
         else

@@ -46,7 +46,6 @@ gcovr -r . --filter 'src/' --filter 'include/' --filter 'demo/gui_model.cpp' \
 | `src/dispatch_cmp.cpp` | 6 | 6 | 100% |
 | `src/cli_main.cpp` | 320 | 283 | 88% |
 | `demo/gui_model.cpp` | 167 | 163 | 97% |
-| `include/nodedispatch/agency_api.hpp` | 14 | 13 | 92% |
 | `include/nodedispatch/types.hpp` | 13 | 12 | 92% |
 | `include/nodedispatch/package.hpp` | 5 | 5 | 100% |
 | `include/nodedispatch/tracking_code.hpp` | 3 | 3 | 100% |
