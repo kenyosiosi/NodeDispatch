@@ -158,3 +158,22 @@ La arquitectura técnica detallada, el modelo de datos en C++, la máquina de es
 la API de la fachada, el plan de pruebas, la trazabilidad con la materia y el plan
 de 4 semanas están en el
 [SDD v1.1 en `docs/SDD.md`](docs/SDD.md).
+
+## 📦 Entrega portable (Linux)
+
+```bash
+bash scripts/package-linux.sh
+```
+
+Deja `dist/NodeDispatch-1.0.0-linux-x86_64.zip` con el binario, la fuente en
+`assets/` y un `LEEME.txt`. No hace falta compilar nada en la máquina del
+cliente: se descomprime y se ejecuta `run.sh`.
+
+SFML y la libstdc++ se enlazan estáticamente, así que el ZIP no depende de la
+libstdc++ donde se compiló. Queda glibc: el binario pide **2.38** (Ubuntu 24.04+,
+Debian 13+, Fedora 39+), que es lo que arrastra la libstdc++ estática. Para bajar
+ese mínimo habría que compilar el paquete en una distro más vieja.
+
+`scripts/package-linux.sh` saca la versión del `project(... VERSION ...)` de
+`CMakeLists.txt` y compila con 4 hilos (`JOBS`) porque SFML entero agota la
+memoria de WSL si se lanzan todos los núcleos.

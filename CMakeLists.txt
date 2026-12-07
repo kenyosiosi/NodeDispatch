@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(NodeDispatch
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Core Engine de Logistica y Distribucion de Paquetes"
     LANGUAGES CXX)
 
@@ -45,6 +45,8 @@ option(BUILD_SFML "Construir demo SFML (opcional)" OFF)
 
 if(BUILD_SFML)
     message(STATUS "SFML habilitado: descargando version fijada...")
+    # SFML estatico: el ZIP de Linux es un solo binario, sin librerias que cazar.
+    set(BUILD_SHARED_LIBS       OFF CACHE BOOL "" FORCE)
     # Solo necesitamos graphics, window, system. Audio requiere OpenAL y no lo usamos.
     set(SFML_BUILD_AUDIO        OFF CACHE BOOL "" FORCE)
     set(SFML_BUILD_EXAMPLES     OFF CACHE BOOL "" FORCE)
@@ -218,6 +220,20 @@ if(BUILD_SFML)
     target_link_libraries(nodedispatch_gui PRIVATE
         nodedispatch_gui_model nodedispatch_core nodedispatch_warnings
         sfml-graphics sfml-window sfml-system)
+
+    # El runtime de C++ viaja en el binario: el ZIP no exige la libstdc++ de
+    # GCC 13 en la distro del cliente.
+    if(NOT MSVC)
+        target_link_options(nodedispatch_gui PRIVATE
+            -static-libstdc++ -static-libgcc)
+    endif()
+
+    # La GUI busca la fuente junto al ejecutable; asi build/ y el ZIP se
+    # comportan igual sin copiar archivos a mano.
+    add_custom_command(TARGET nodedispatch_gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/assets
+            $<TARGET_FILE_DIR:nodedispatch_gui>/assets)
 endif()
 
 # -----------------------------------------------------------------------------
