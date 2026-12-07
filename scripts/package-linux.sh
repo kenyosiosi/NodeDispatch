@@ -52,7 +52,7 @@ Datos
   los datos de demostracion.
 
 Controles
-  F1-F7 cambian de pantalla, Tab pasa de campo, Enter ejecuta la accion
+  F1-F4 cambian de pantalla, Tab pasa de campo, Enter ejecuta la accion
   principal y Esc sale guardando. El raton tambien funciona.
 EOF
 
