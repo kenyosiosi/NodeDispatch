@@ -28,6 +28,40 @@ std::int64_t nowSeconds()
     return static_cast<std::int64_t>(std::time(nullptr));
 }
 
+// Un caracter de control dentro de un campo parte el registro ND1 en dos lineas
+// y load() deja de releer el archivo. Se rechaza en la entrada.
+bool hasControlChars(const std::string& text)
+{
+    for (const char ch : text)
+    {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c == 0x7F)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool addressHasControlChars(const Address& address)
+{
+    return hasControlChars(address.state) || hasControlChars(address.city) ||
+           hasControlChars(address.exactAddress) || hasControlChars(address.postalCode);
+}
+
+bool clientHasControlChars(const Client& client)
+{
+    return hasControlChars(client.nationalId) || hasControlChars(client.firstName) ||
+           hasControlChars(client.lastName) || hasControlChars(client.phone) ||
+           addressHasControlChars(client.address);
+}
+
+bool agencyHasControlChars(const Agency& agency)
+{
+    return hasControlChars(agency.id) || hasControlChars(agency.name) ||
+           hasControlChars(agency.parentId) || addressHasControlChars(agency.location);
+}
+
 DispatchEntry makeEntry(const Package& package)
 {
     DispatchEntry entry;
@@ -176,6 +210,11 @@ bool parseInt64(const std::string& text, std::int64_t& out)
 
 bool NodeDispatch::addAgency(const Agency& agency, const std::string& parentId)
 {
+    if (agencyHasControlChars(agency) || hasControlChars(parentId))
+    {
+        return false;
+    }
+
     AgencyApi api(agencies_);
     return api.addAgency(agency, parentId);
 }
@@ -201,6 +240,12 @@ Designar::DynArray<Agency> NodeDispatch::listAgencies() const
 bool NodeDispatch::renameAgency(const std::string& id, const std::string& name,
                                 const Address& location)
 {
+    if (hasControlChars(id) || hasControlChars(name) ||
+        addressHasControlChars(location))
+    {
+        return false;
+    }
+
     AgencyApi api(agencies_);
     return api.renameAgency(id, name, location);
 }
@@ -209,6 +254,11 @@ bool NodeDispatch::renameAgency(const std::string& id, const std::string& name,
 
 bool NodeDispatch::registerClient(const Client& client)
 {
+    if (clientHasControlChars(client))
+    {
+        return false;
+    }
+
     return clients_.add(client) == OperationResult::OK;
 }
 
@@ -224,6 +274,11 @@ Designar::DynArray<Client> NodeDispatch::listClients() const
 
 bool NodeDispatch::updateClient(const Client& client)
 {
+    if (clientHasControlChars(client))
+    {
+        return false;
+    }
+
     return clients_.update(client) == OperationResult::OK;
 }
 
@@ -232,6 +287,13 @@ bool NodeDispatch::updateClient(const Client& client)
 bool NodeDispatch::registerPackage(const Package& pkg)
 {
     Package package = pkg;
+
+    if (hasControlChars(package.trackingCode) || hasControlChars(package.senderId) ||
+        hasControlChars(package.receiverId) ||
+        hasControlChars(package.targetAgencyId))
+    {
+        return false;
+    }
 
     if (package.weightKg <= 0.0)
     {
