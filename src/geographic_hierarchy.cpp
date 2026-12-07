@@ -31,6 +31,27 @@ GeographicHierarchy::~GeographicHierarchy()
     clear();
 }
 
+OperationResult GeographicHierarchy::renameAgency(const std::string& id,
+                                                 const std::string& name,
+                                                 const Address& location)
+{
+    if (name.empty())
+    {
+        return OperationResult::INVALID_INPUT;
+    }
+
+    Node* node = findNode(id);
+    if (node == nullptr)
+    {
+        return OperationResult::NOT_FOUND;
+    }
+
+    Agency& agency = node->get_key();
+    agency.name = name;
+    agency.location = location;
+    return OperationResult::OK;
+}
+
 OperationResult GeographicHierarchy::addAgency(const Agency& agency,
                                                const std::string& parentId)
 {

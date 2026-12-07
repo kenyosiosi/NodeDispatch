@@ -548,9 +548,15 @@ public:
     bool addAgency(const Agency& agency, const std::string& parentId);
     std::optional<Agency> findAgency(const std::string& id) const;
     DynArray<Agency> listDescendants(const std::string& id) const;
+    DynArray<Agency> listAgencies() const;
+    bool renameAgency(const std::string& id, const std::string& name,
+                      const Address& location);
 
     // --- Clientes ---
     bool registerClient(const Client& client);
+    std::optional<Client> findClient(const std::string& nationalId) const;
+    DynArray<Client> listClients() const;
+    bool updateClient(const Client& client);
 
     // --- Paquetes ---
     bool registerPackage(const Package& pkg);
@@ -558,6 +564,8 @@ public:
     bool updatePaymentStatus(const std::string& trackingCode, PaymentStatus status);
     bool updatePackageStatus(const std::string& trackingCode, PackageStatus status);
     bool cancelPackage(const std::string& trackingCode);
+    bool scanPackage(const std::string& trackingCode, const std::string& agencyId);
+    DynArray<PackageEvent> packageHistory(const std::string& trackingCode) const;
 
     // --- Despacho ---
     std::optional<Package> dispatchNextPackage(const std::string& agencyId);
@@ -588,8 +596,21 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
 
 **Contratos:**
 
+- Toda entrada de texto (`registerClient`, `updateClient`, `addAgency`,
+  `renameAgency`, `registerPackage`) rechaza caracteres de control (menores que
+  `0x20` o `0x7F`): un `\n` literal partiría el registro del snapshot ND1 y
+  `load()` ya no releería el archivo.
 - `registerPackage`: rechaza códigos duplicados, peso $\le 0$, importes negativos,
   agencia destino inexistente o cliente no registrado.
+- `updateClient`: corrige nombre, teléfono y dirección de un cliente ya
+  registrado. La cédula es la clave del `ClientIndex` y **no** se puede cambiar:
+  para eso se registra otro cliente y se deja de usar el anterior.
+- `renameAgency`: actualiza nombre y ubicación. No cambia `id` ni `parentId`: la
+  jerarquía sigue siendo de solo inserción.
+- `scanPackage`: escaneo físico en una sede. `REGISTERED` pasa a `IN_TRANSIT`;
+  `IN_TRANSIT` pasa a `AT_LOCAL_AGENCY` si la sede es la destino y, si no, solo
+  deja un evento de paso. Cualquier otro estado devuelve `false`.
+- `packageHistory`: copia de los eventos del paquete con la sede de cada uno.
 - `updatePackageStatus`: valida la transición según la tabla 5.1 y la regla 5.2.
   Las transiciones nombradas (`OUT_FOR_DELIVERY`, `DELIVERED`, `RETURNED`) se
   hacen por aquí: no hay métodos `mark*` separados en la fachada. El criterio
@@ -647,7 +668,7 @@ Comprobado antes de cerrar la v4, sección por sección:
 | §6.3 | inventario = stock presente | `InventoryIndex` indexa al llegar; corregido en S3.1 |
 | §6.4 | cola por agencia con eliminación perezosa | `PriorityDispatchQueue`, con descarte por estado, agencia, nivel y hora |
 | §6.6 | snapshot ND1 | `save`/`load` con round-trip byte a byte |
-| §7 | 15 métodos `bool` / `optional` / `DynArray` | contrato congelado; sin `mark*` públicos |
+| §7 | 22 métodos `bool` / `optional` / `DynArray` | contrato congelado; sin `mark*` públicos |
 
 ## 8. Concurrencia (Mejora Opcional)
 

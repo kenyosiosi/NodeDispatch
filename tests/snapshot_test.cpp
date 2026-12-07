@@ -257,3 +257,99 @@ TEST_CASE("load rechaza un DELIVERED impago y no deja estado parcial (S4.2)")
 
     std::remove(path.c_str());
 }
+
+TEST_CASE("el snapshot conserva la sede de cada evento (S4.10)")
+{
+    const std::string path = "nodedispatch_snapshot_evento_sede.nd1";
+
+    NodeDispatch app;
+    REQUIRE(app.addAgency(agencia("AG-A", "A"), ""));
+    REQUIRE(app.addAgency(agencia("AG-B", "B"), "AG-A"));
+    REQUIRE(app.registerClient(cliente("V-1", "Ana")));
+    REQUIRE(app.registerClient(cliente("V-2", "Luis")));
+    REQUIRE(app.registerPackage(
+        paquete("ND-1", "AG-B", PackageStatus::REGISTERED, 100)));
+    REQUIRE(app.scanPackage("ND-1", "AG-A"));
+    REQUIRE(app.scanPackage("ND-1", "AG-B"));
+    REQUIRE(app.save(path));
+
+    NodeDispatch loaded;
+    REQUIRE(loaded.load(path));
+
+    const auto history = loaded.packageHistory("ND-1");
+    REQUIRE(history.size() == 3);
+    CHECK(history[1].agencyId == "AG-A");
+    CHECK(history[2].agencyId == "AG-B");
+
+    std::remove(path.c_str());
+}
+
+TEST_CASE("load acepta eventos del formato anterior sin sede (S4.10)")
+{
+    const std::string path = "nodedispatch_snapshot_evento_viejo.nd1";
+
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "ND1\n";
+        out << "AGENCY|\"AG-A\"|\"A\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-1\"|\"Ana\"|\"Perez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-2\"|\"Luis\"|\"Gomez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "PACKAGE|\"ND-1\"|\"V-1\"|\"V-2\"|\"AG-A\"|1.5|1000|0|"
+               "PREPAID|PAID|AGENCY_PICKUP|STANDARD|REGISTERED|NONE|100|100\n";
+        out << "EVENT|\"ND-1\"|REGISTERED|100|\"Alta en el sistema\"\n";
+    }
+
+    NodeDispatch app;
+    REQUIRE(app.load(path));
+
+    const auto history = app.packageHistory("ND-1");
+    REQUIRE(history.size() == 1);
+    CHECK(history[0].note == "Alta en el sistema");
+    CHECK(history[0].agencyId.empty());
+
+    std::remove(path.c_str());
+}
+
+// std::quoted escapa '"' y '\\', no '\n': un texto con salto de linea se
+// guardaba literal, partia el registro en dos y load() ya no releia el archivo.
+TEST_CASE("rechaza textos con caracteres de control y el snapshot sigue entero (S4.10)")
+{
+    const std::string path = "nodedispatch_snapshot_control.nd1";
+
+    NodeDispatch app;
+    REQUIRE(app.addAgency(agencia("AG-A", "A"), ""));
+    REQUIRE(app.registerClient(cliente("V-1", "Ana")));
+    REQUIRE(app.registerClient(cliente("V-2", "Luis")));
+
+    Client conSalto = cliente("V-3", "Ana\nMaria");
+    CHECK_FALSE(app.registerClient(conSalto));
+
+    Client conTab = cliente("V-4", "Ana");
+    conTab.address.city = "Cara\tcas";
+    CHECK_FALSE(app.registerClient(conTab));
+
+    Client editado = cliente("V-1", "Ana");
+    editado.lastName = "Perez\nSoto";
+    CHECK_FALSE(app.updateClient(editado));
+
+    Agency conSaltoAgencia = agencia("AG-B", "B\nC");
+    CHECK_FALSE(app.addAgency(conSaltoAgencia, "AG-A"));
+    CHECK_FALSE(app.renameAgency("AG-A", "A\nB", Address{}));
+
+    CHECK_FALSE(app.registerPackage(
+        paquete("ND-1\nX", "AG-A", PackageStatus::REGISTERED, 100)));
+
+    // Nada de lo rechazado entro, y el archivo se relee sin perder registros.
+    REQUIRE(app.save(path));
+
+    NodeDispatch loaded;
+    REQUIRE(loaded.load(path));
+    CHECK(loaded.listClients().size() == 2);
+    CHECK(loaded.listAgencies().size() == 1);
+
+    const auto ana = loaded.findClient("V-1");
+    REQUIRE(ana.has_value());
+    CHECK(ana->lastName == "Perez");
+
+    std::remove(path.c_str());
+}

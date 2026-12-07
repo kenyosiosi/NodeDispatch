@@ -45,6 +45,7 @@ coverage/
 
 # Datos generados (snapshots, logs, WAL opcional)
 data/
+nodedispatch.dat
 *.log
 *.wal
 *.snapshot
