@@ -51,6 +51,9 @@ nodedispatch.dat
 *.snapshot
 *.tmp
 
+# Paquetes de entrega
+dist/
+
 # Entornos e IDE
 .vscode/
 .idea/
