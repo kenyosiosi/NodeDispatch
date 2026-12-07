@@ -155,6 +155,7 @@ if(BUILD_TESTING)
         tests/registro_test.cpp
         tests/tracking_code_test.cpp
         tests/tracking_engine_test.cpp
+        tests/trazabilidad_test.cpp
         tests/transitions_test.cpp
         tests/types_test.cpp)
     target_link_libraries(nodedispatch_tests PRIVATE

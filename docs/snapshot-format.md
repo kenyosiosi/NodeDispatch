@@ -102,10 +102,12 @@ El delimitador `|` **nunca** aparece fuera de comillas, de modo que
 | 1 | `trackingCode` | texto | Debe existir como `PACKAGE`. |
 | 2 | `status` | enum | Igual que el campo 12 de `PACKAGE`. |
 | 3 | `at` | entero | Segundos Unix UTC. |
-| 4 | `note` | texto | Puede ser `""`. |
+| 4 | `agencyId` | texto | Sede del evento; `""` si no aplica (alta, pago). |
+| 5 | `note` | texto | Puede ser `""`. |
 
 Los eventos se guardan en el orden en que ocurrieron; `load()` los reproduce en
-ese mismo orden dentro del `AuditLog`.
+ese mismo orden dentro del `AuditLog`. Un archivo con `EVENT` de **cinco** campos
+(el formato anterior, sin sede) sigue cargando: `agencyId` queda vacío.
 
 ## 3. Números reales
 
@@ -186,8 +188,8 @@ AGENCY|"AG-CCS"|"Agencia Caracas"|"Distrito Capital"|"Caracas"|"Av. Libertador, 
 AGENCY|"AG-CCS-CH"|"Acopio Chacao"|"Miranda"|"Chacao"|"Calle 4 con Av. 2"|"1060"|"AG-CCS"
 CLIENT|"V-12345678"|"Ana"|"Pérez"|"+58-412-1234567"|"Distrito Capital"|"Caracas"|"Calle 10, Casa 3"|"1010"
 PACKAGE|"ND-20261120-000001"|"V-12345678"|"V-87654321"|"AG-CCS-CH"|2.35|1500|300|PREPAID|PAID|HOME_DELIVERY|EXPRESS_24H|AT_LOCAL_AGENCY|NONE|1795000000|1795000300
-EVENT|"ND-20261120-000001"|REGISTERED|1795000000|"Registrado en agencia origen"
-EVENT|"ND-20261120-000001"|AT_LOCAL_AGENCY|1795000300|"Recibido en acopio"
+EVENT|"ND-20261120-000001"|REGISTERED|1795000000|""|"Registrado en agencia origen"
+EVENT|"ND-20261120-000001"|AT_LOCAL_AGENCY|1795000300|"AG-CCS-CH"|"Recibido en acopio"
 ```
 
 ## 8. Compatibilidad
@@ -197,6 +199,8 @@ EVENT|"ND-20261120-000001"|AT_LOCAL_AGENCY|1795000300|"Recibido en acopio"
   (renombrar o quitar campos, cambiar el delimitador).
 - Añadir un campo **al final** de un registro obliga a subir de versión en este
   documento, porque `ND1` exige un número exacto de campos.
+- Única excepción: `EVENT` acepta 5 campos (formato anterior, sin sede) o 6. Al
+  leer uno de 5, `agencyId` queda vacío; no se pierde la nota ni el estado.
 - El formato no guarda tipos ni metadatos: el esquema es este documento y el
   código de `save()`/`load()` debe citarlo.
 

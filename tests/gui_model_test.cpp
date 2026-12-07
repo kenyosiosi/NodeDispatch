@@ -6,123 +6,207 @@
 
 #include <doctest/doctest.h>
 
+using nodedispatch::GuiAction;
+using nodedispatch::GuiModel;
+
 TEST_CASE("gui_model arbol usa la fachada (S4.1)")
 {
-    nodedispatch::GuiModel model;
+    GuiModel model;
     const std::string tree = model.agencyTree();
     CHECK(tree.find("Caracas") != std::string::npos);
     CHECK(tree.find("Chacao") != std::string::npos);
     CHECK(tree.find("Baruta") != std::string::npos);
     CHECK(tree.find("El Cafetal") != std::string::npos);
     CHECK(tree.find("Valencia") != std::string::npos);
-    // Indentacion: Chacao/Baruta a 2 espacios, El Cafetal a 4.
     CHECK(tree.find("  Chacao") != std::string::npos);
-    CHECK(tree.find("  Baruta") != std::string::npos);
     CHECK(tree.find("    El Cafetal") != std::string::npos);
 }
 
-TEST_CASE("gui_model registro normaliza pago (S4.1)")
+TEST_CASE("gui_model registro normaliza el pago (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    // PREPAID -> PAID
+    GuiModel model;
+
+    // PREPAID -> PAID, retiro en agencia.
     const std::string r1 = model.registerPackage(
-        "ND-TEST-001", "AG-CCS-CH", "V-99", "V-98", 1000, false, false, 1);
-    CHECK(r1 == "OK ND-TEST-001");
-    // COD HOME -> PENDING con recargo de 300.
-    const std::string r2 = model.registerPackage(
-        "ND-TEST-002", "AG-CCS-CH", "V-99", "V-98", 2000, true, true, 2);
-    CHECK(r2 == "OK ND-TEST-002");
+        "ND-TEST-001", "AG-CCS-CH", "V-1", "V-2", 1.0, 1000, false, false, 1);
+    CHECK(r1 == "OK: ND-TEST-001 registrado");
 
     const std::string t1 = model.track("ND-TEST-001");
-    CHECK(t1.find("pago=PAID") != std::string::npos);
-    CHECK(t1.find("totalCents=1000") != std::string::npos);
+    CHECK(t1.find("Pagado") != std::string::npos);
+    CHECK(t1.find("10,00") != std::string::npos);
+    CHECK(t1.find("Retiro en agencia") != std::string::npos);
+
+    // Cobro destino a domicilio -> pendiente con recargo de 300.
+    const std::string r2 = model.registerPackage(
+        "ND-TEST-002", "AG-CCS-CH", "V-1", "V-2", 2.0, 2000, true, true, 2);
+    CHECK(r2 == "OK: ND-TEST-002 registrado");
 
     const std::string t2 = model.track("ND-TEST-002");
-    CHECK(t2.find("pago=PENDING") != std::string::npos);
-    CHECK(t2.find("totalCents=2300") != std::string::npos); // 2000 + 300
+    CHECK(t2.find("Pago pendiente") != std::string::npos);
+    CHECK(t2.find("23,00") != std::string::npos); // 2000 + 300
 }
 
-TEST_CASE("gui_model rechaza nivel de servicio invalido (S4.1)")
+TEST_CASE("gui_model exige clientes registrados y nivel valido (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    const std::string bad = model.registerPackage(
-        "ND-TEST-004", "AG-CCS-CH", "V-99", "V-98", 1000, false, false, 7);
-    CHECK(bad.find("ERROR") != std::string::npos);
-    // No quedo registrado.
-    CHECK(model.track("ND-TEST-004").find("ERROR") != std::string::npos);
+    GuiModel model;
+
+    CHECK(model.registerPackage("ND-TEST-004", "AG-CCS-CH", "V-404", "V-2", 1.0,
+                                1000, false, false, 1)
+              .find("no existe el remitente") != std::string::npos);
+
+    CHECK(model.registerPackage("ND-TEST-005", "AG-CCS-CH", "V-1", "V-2", 1.0,
+                                1000, false, false, 7)
+              .find("nivel invalido") != std::string::npos);
+
+    CHECK(model.registerPackage("ND-TEST-006", "AG-CCS-CH", "V-1", "V-2", 0.0,
+                                1000, false, false, 1)
+              .find("peso") != std::string::npos);
+
+    CHECK(model.track("ND-TEST-004").find("No existe") != std::string::npos);
 }
 
-TEST_CASE("gui_model track desconocido no lanza (S4.1)")
+TEST_CASE("gui_model edita un cliente sin tocar la cedula (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    const std::string t = model.track("ND-NO-EXISTE");
-    CHECK(t.find("ERROR") != std::string::npos);
+    GuiModel model;
+
+    CHECK(model.editClient("V-1", "Ana Maria", "Perez", "0412-1111111",
+                           "Calle Nueva")
+              .find("OK") != std::string::npos);
+
+    const std::vector<nodedispatch::ClientRow> rows = model.clients();
+    bool found = false;
+    for (const auto& row : rows)
+    {
+        if (row.nationalId == "V-1")
+        {
+            found = true;
+            CHECK(row.firstName == "Ana Maria");
+            CHECK(row.phone == "0412-1111111");
+        }
+    }
+    CHECK(found);
+    CHECK(model.editClient("V-404", "Nadie", "", "", "").find("ERROR") !=
+          std::string::npos);
 }
 
-TEST_CASE("gui_model despacho respeta prioridad y no entrega COD impago (S4.1)")
+TEST_CASE("gui_model crea y renombra agencias sin mover el arbol (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    // Semilla en AG-CCS-CH: ND-2026000001 PREPAID EXPRESS (AGENCY) y
-    // ND-2026000002 COD HOME PRIORITY (PENDING).
-    // 1) Sale primero el EXPRESS por prioridad y se entrega (pago valido).
-    const std::string d1 = model.dispatch("AG-CCS-CH");
-    CHECK(d1.find("DESPACHADO ND-2026000001") != std::string::npos);
-    CHECK(d1.find("estado=DELIVERED") != std::string::npos);
+    GuiModel model;
 
-    // 2) El COD puede salir a reparto, pero NO entregarse mientras no se cobre.
-    const std::string d2 = model.dispatch("AG-CCS-CH");
-    CHECK(d2.find("DESPACHADO ND-2026000002") != std::string::npos);
-    CHECK(d2.find("estado=OUT_FOR_DELIVERY") != std::string::npos);
-    CHECK(d2.find("pago=PENDING") != std::string::npos);
+    CHECK(model.addAgency("AG-NUEVA", "Sede Nueva", "AG-CCS").find("OK") !=
+          std::string::npos);
+    CHECK(model.addAgency("AG-NUEVA", "Otra", "AG-CCS").find("ERROR") !=
+          std::string::npos);
+    CHECK(model.addAgency("AG-HUERFANA", "Huerfana", "AG-404").find("ERROR") !=
+          std::string::npos);
 
-    // 3) Cola vacia.
-    const std::string d3 = model.dispatch("AG-CCS-CH");
-    CHECK(d3.find("ERROR") != std::string::npos);
-    CHECK(d3.find("no hay paquetes despachables") != std::string::npos);
+    CHECK(model.renameAgency("AG-NUEVA", "Sede Renombrada").find("OK") !=
+          std::string::npos);
+
+    bool found = false;
+    for (const auto& row : model.agencies())
+    {
+        if (row.id == "AG-NUEVA")
+        {
+            found = true;
+            CHECK(row.name == "Sede Renombrada");
+            CHECK(row.parentId == "AG-CCS");
+        }
+    }
+    CHECK(found);
+}
+
+TEST_CASE("gui_model escaneo y linea de tiempo (S4.1)")
+{
+    GuiModel model;
+    REQUIRE(model.registerPackage("ND-TEST-007", "AG-CCS-CH", "V-1", "V-2", 1.0,
+                                  1000, false, false, 1)
+                .find("OK") == 0);
+
+    CHECK(model.scan("ND-TEST-007", "AG-CCS").find("salio de AG-CCS") !=
+          std::string::npos);
+    CHECK(model.scan("ND-TEST-007", "AG-CCS-CH").find("llego a AG-CCS-CH") !=
+          std::string::npos);
+    CHECK(model.scan("ND-TEST-007", "AG-CCS-CH").find("ERROR") !=
+          std::string::npos);
+
+    const std::vector<nodedispatch::HistoryRow> history =
+        model.history("ND-TEST-007");
+    REQUIRE(history.size() == 3);
+    CHECK(history[1].agency == "AG-CCS");
+    CHECK(history[2].agency == "AG-CCS-CH");
+    CHECK(history[2].status == "En agencia");
+}
+
+TEST_CASE("gui_model despacho respeta prioridad y la regla COD (S4.1)")
+{
+    GuiModel model;
+
+    // La semilla deja un EXPRESS prepago y un COD PRIORITY en AG-CCS-CH.
+    CHECK(model.dispatch("AG-CCS-CH").find("ND-2026000001 entregado") !=
+          std::string::npos);
+    CHECK(model.dispatch("AG-CCS-CH").find("ND-2026000002 salio a reparto") !=
+          std::string::npos);
+
+    // El COD no se entrega sin cobrar; se cobra y entonces si.
+    CHECK(model.operate("ND-2026000002", GuiAction::DELIVER).find(
+              "cobro destino sin pagar") != std::string::npos);
+    CHECK(model.operate("ND-2026000002", GuiAction::MARK_PAID).find("OK") == 0);
+    CHECK(model.operate("ND-2026000002", GuiAction::DELIVER).find("OK") == 0);
+
+    CHECK(model.dispatch("AG-CCS-CH").find("no hay paquetes") !=
+          std::string::npos);
+}
+
+TEST_CASE("gui_model genera codigos libres (S4.1)")
+{
+    GuiModel model;
+    const std::string code = model.generateCode();
+    CHECK(code.rfind("ND-", 0) == 0);
+    CHECK(model.track(code).find("No existe") != std::string::npos);
+
+    const std::string other = model.generateCode();
+    CHECK(other != code);
 }
 
 TEST_CASE("gui_model reportes cuadran (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    // Ingresos: solo el PREPAID de la semilla esta PAID (1500).
-    CHECK(model.revenueReport() == "ingresosCents=1500");
+    GuiModel model;
 
-    // Un PREPAID nuevo suma 1000 mas.
-    model.registerPackage("ND-TEST-003", "AG-CCS-CH", "V-99", "V-98", 1000, false, false, 3);
-    CHECK(model.revenueReport() == "ingresosCents=2500");
+    CHECK(model.revenue() == "15,00");
 
-    // Estado: los dos de la semilla estan AT_LOCAL_AGENCY y el nuevo REGISTERED.
-    const std::string st = model.statusReport();
-    CHECK(st.find("REGISTERED=1") != std::string::npos);
-    CHECK(st.find("AT_LOCAL_AGENCY=2") != std::string::npos);
+    std::string states;
+    for (const std::string& row : model.statusCounts())
+    {
+        states += row + " ";
+    }
+    CHECK(states.find("En agencia: 2") != std::string::npos);
 
-    // Reporte por agencia: total histórico (incluye los REGISTERED dirigidos a
-    // ella) y entregados, no solo el inventario físico.
-    const std::string ag = model.agencyReport("AG-CCS-CH");
-    CHECK(ag.find("total=3") != std::string::npos);
-    CHECK(ag.find("entregados=0") != std::string::npos);
+    std::string agencies;
+    for (const std::string& row : model.agencyTotals())
+    {
+        agencies += row + " ";
+    }
+    CHECK(agencies.find("AG-CCS-CH") != std::string::npos);
+    CHECK(agencies.find("2 paquetes") != std::string::npos);
 }
 
-TEST_CASE("gui_model agencyReport cuenta entregados tras despachar (S4.1)")
+TEST_CASE("gui_model reinicia la demo (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    // Antes de despachar: 2 paquetes dirigidos a AG-CCS-CH, ninguno entregado.
-    CHECK(model.agencyReport("AG-CCS-CH").find("total=2") != std::string::npos);
-    CHECK(model.agencyReport("AG-CCS-CH").find("entregados=0") != std::string::npos);
+    GuiModel model;
+    model.registerPackage("ND-TEST-008", "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                          false, false, 1);
+    CHECK(model.packages().size() == 3);
 
-    // El EXPRESS PREPAID se entrega: sale del inventario pero sigue contando.
-    const std::string d = model.dispatch("AG-CCS-CH");
-    CHECK(d.find("estado=DELIVERED") != std::string::npos);
-
-    const std::string ag = model.agencyReport("AG-CCS-CH");
-    CHECK(ag.find("total=2") != std::string::npos);
-    CHECK(ag.find("entregados=1") != std::string::npos);
+    model.resetDemo();
+    CHECK(model.clients().size() == 3);
+    CHECK(model.packages().size() == 2);
+    CHECK(model.track("ND-TEST-008").find("No existe") != std::string::npos);
 }
 
-TEST_CASE("gui_model agencyReport de agencia sin paquetes da cero (S4.1)")
+TEST_CASE("gui_model rastrear un codigo desconocido no lanza (S4.1)")
 {
-    nodedispatch::GuiModel model;
-    const std::string ag = model.agencyReport("AG-VAL");
-    CHECK(ag.find("total=0") != std::string::npos);
-    CHECK(ag.find("entregados=0") != std::string::npos);
+    GuiModel model;
+    CHECK(model.track("ND-NO-EXISTE").find("No existe") != std::string::npos);
+    CHECK(model.history("ND-NO-EXISTE").empty());
 }

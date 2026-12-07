@@ -30,8 +30,9 @@ Gestiona la jerarquía geográfica de agencias, el inventario de encomiendas, el
 rastreo global y la priorización de cargas para la flota de reparto.
 
 Incluye un modelo financiero (Prepago vs Cobro Destino) y de entrega (Retiro en
-Agencia vs Última Milla). El núcleo es independiente de la presentación: la demo se
-realiza por consola y, opcionalmente, con una capa gráfica simple basada en SFML.
+Agencia vs Última Milla). El núcleo es independiente de la presentación: el
+producto que se entrega al cliente es la **interfaz gráfica SFML**; la CLI se
+mantiene como herramienta interna de pruebas.
 
 ## 🛠️ Mapeo con DeSiGNAR
 
@@ -118,11 +119,24 @@ ctest --test-dir build -R "^unit\." --output-on-failure    # solo doctest
 
 El smoke test S1.0 (`smoke_test`) se mantiene como caso independiente de CTest.
 
-### 🎮 Demo SFML (S3.10, opcional)
+### 🎮 Interfaz gráfica (producto principal)
 
-La demo grafica requiere SFML 2.6.x. Con `BUILD_SFML=ON` se compila el target
-`nodedispatch_gui` (4 pantallas: Registrar / Rastrear / Despachar / Reportes;
-navegacion F1-F4 o Tab, ESC).
+La GUI requiere SFML 2.6.x. Con `BUILD_SFML=ON` se compila el target
+`nodedispatch_gui`:
+
+| Tecla | Pantalla | Para qué |
+| :--- | :--- | :--- |
+| `F1` | Registrar | Cliente existente + agencia + peso + importe + pago + entrega + nivel |
+| `F2` | Clientes | Crear, listar y corregir datos (la cédula es la clave y no cambia) |
+| `F3` | Agencias | Crear con padre, ver el árbol y renombrar |
+| `F4` | Operar | Escanear, despachar, a reparto, entregar, devolver, cancelar, marcar pagado |
+| `F5` | Rastrear | Estado actual y línea de tiempo con la sede de cada evento |
+| `F6` | Reportes | Ingresos, paquetes por estado y totales por agencia |
+| `F7` | Ayuda | Guion de la demo, controles y reinicio |
+
+`Tab` cambia de campo, `Enter` ejecuta la acción principal, `Esc` sale guardando.
+El ratón funciona en campos, botones y filas. El estado se guarda solo en
+`nodedispatch.dat`.
 
 **Dependencias del sistema (Ubuntu/Debian):**
 
@@ -141,6 +155,12 @@ cmake --build build-gui --target nodedispatch_gui --parallel 4
 ```
 
 El CI ejecuta este build en el job `build-gui` para detectar roturas.
+
+La CLI (`build/nodedispatch_cli`) sigue disponible para pruebas de dominio:
+
+```bash
+./build/nodedispatch_cli --script scripts/cli_demo.txt
+```
 
 ## 🔄 Flujo de Trabajo Git (GitFlow)
 
