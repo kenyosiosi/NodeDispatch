@@ -18,6 +18,7 @@
 #include <string>
 
 #include "nodedispatch/agency_api.hpp"
+#include "nodedispatch/enum_names.hpp"
 
 namespace nodedispatch {
 
@@ -82,20 +83,6 @@ void logEvent(AuditLog& log, const std::string& trackingCode, PackageStatus stat
     event.agencyId = agencyId;
     event.note = note;
     log.append(event);
-}
-
-const char* paymentStatusName(PaymentStatus status)
-{
-    switch (status)
-    {
-    case PaymentStatus::PENDING:
-        return "PENDING";
-    case PaymentStatus::PAID:
-        return "PAID";
-    case PaymentStatus::FAILED:
-        return "FAILED";
-    }
-    return "DESCONOCIDO";
 }
 
 // --- Codec del snapshot ND1 (S4.2) ----------------------------------------
@@ -393,7 +380,7 @@ bool NodeDispatch::updatePaymentStatus(const std::string& trackingCode,
     }
 
     logEvent(audit_, trackingCode, package->status, "",
-             std::string("Pago: ") + paymentStatusName(status));
+             std::string("Pago: ") + nameOf(status));
     return true;
 }
 

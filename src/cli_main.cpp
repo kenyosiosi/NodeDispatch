@@ -35,6 +35,7 @@
 #include <sstream>
 #include <string>
 
+#include "nodedispatch/enum_names.hpp"
 #include "nodedispatch/node_dispatch.hpp"
 #include "nodedispatch/types.hpp"
 
@@ -155,31 +156,6 @@ bool parseCents(const std::string& text, std::int64_t& out)
     in.imbue(std::locale::classic());
     in >> out;
     return !in.fail() && in.peek() == std::char_traits<char>::eof();
-}
-
-const char* nameOf(PackageStatus status)
-{
-    switch (status)
-    {
-    case PackageStatus::REGISTERED:        return "REGISTERED";
-    case PackageStatus::IN_TRANSIT:       return "IN_TRANSIT";
-    case PackageStatus::AT_LOCAL_AGENCY:  return "AT_LOCAL_AGENCY";
-    case PackageStatus::OUT_FOR_DELIVERY: return "OUT_FOR_DELIVERY";
-    case PackageStatus::DELIVERED:        return "DELIVERED";
-    case PackageStatus::RETURNED:         return "RETURNED";
-    }
-    return "DESCONOCIDO";
-}
-
-const char* nameOf(PaymentStatus status)
-{
-    switch (status)
-    {
-    case PaymentStatus::PENDING: return "PENDING";
-    case PaymentStatus::PAID:    return "PAID";
-    case PaymentStatus::FAILED:  return "FAILED";
-    }
-    return "DESCONOCIDO";
 }
 
 void printPackage(std::ostream& out, const Package& package)
