@@ -596,6 +596,10 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
 
 **Contratos:**
 
+- Toda entrada de texto (`registerClient`, `updateClient`, `addAgency`,
+  `renameAgency`, `registerPackage`) rechaza caracteres de control (menores que
+  `0x20` o `0x7F`): un `\n` literal partiría el registro del snapshot ND1 y
+  `load()` ya no releería el archivo.
 - `registerPackage`: rechaza códigos duplicados, peso $\le 0$, importes negativos,
   agencia destino inexistente o cliente no registrado.
 - `updateClient`: corrige nombre, teléfono y dirección de un cliente ya
