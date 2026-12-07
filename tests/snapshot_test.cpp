@@ -309,3 +309,47 @@ TEST_CASE("load acepta eventos del formato anterior sin sede (S4.10)")
 
     std::remove(path.c_str());
 }
+
+// std::quoted escapa '"' y '\\', no '\n': un texto con salto de linea se
+// guardaba literal, partia el registro en dos y load() ya no releia el archivo.
+TEST_CASE("rechaza textos con caracteres de control y el snapshot sigue entero (S4.10)")
+{
+    const std::string path = "nodedispatch_snapshot_control.nd1";
+
+    NodeDispatch app;
+    REQUIRE(app.addAgency(agencia("AG-A", "A"), ""));
+    REQUIRE(app.registerClient(cliente("V-1", "Ana")));
+    REQUIRE(app.registerClient(cliente("V-2", "Luis")));
+
+    Client conSalto = cliente("V-3", "Ana\nMaria");
+    CHECK_FALSE(app.registerClient(conSalto));
+
+    Client conTab = cliente("V-4", "Ana");
+    conTab.address.city = "Cara\tcas";
+    CHECK_FALSE(app.registerClient(conTab));
+
+    Client editado = cliente("V-1", "Ana");
+    editado.lastName = "Perez\nSoto";
+    CHECK_FALSE(app.updateClient(editado));
+
+    Agency conSaltoAgencia = agencia("AG-B", "B\nC");
+    CHECK_FALSE(app.addAgency(conSaltoAgencia, "AG-A"));
+    CHECK_FALSE(app.renameAgency("AG-A", "A\nB", Address{}));
+
+    CHECK_FALSE(app.registerPackage(
+        paquete("ND-1\nX", "AG-A", PackageStatus::REGISTERED, 100)));
+
+    // Nada de lo rechazado entro, y el archivo se relee sin perder registros.
+    REQUIRE(app.save(path));
+
+    NodeDispatch loaded;
+    REQUIRE(loaded.load(path));
+    CHECK(loaded.listClients().size() == 2);
+    CHECK(loaded.listAgencies().size() == 1);
+
+    const auto ana = loaded.findClient("V-1");
+    REQUIRE(ana.has_value());
+    CHECK(ana->lastName == "Perez");
+
+    std::remove(path.c_str());
+}
