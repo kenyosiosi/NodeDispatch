@@ -602,7 +602,9 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
   `0x20` o `0x7F`): un `\n` literal partiría el registro del snapshot ND1 y
   `load()` ya no releería el archivo.
 - `registerPackage`: rechaza códigos duplicados, peso $\le 0$, importes negativos,
-  agencia destino inexistente o cliente no registrado.
+  importes que desbordarían `totalCents`, estados finales
+  (`DELIVERED`, `OUT_FOR_DELIVERY`, `RETURNED`), agencia destino inexistente o
+  cliente no registrado.
 - `updateClient`: corrige nombre, teléfono y dirección de un cliente ya
   registrado. La cédula es la clave del `ClientIndex` y **no** se puede cambiar:
   para eso se registra otro cliente y se deja de usar el anterior.

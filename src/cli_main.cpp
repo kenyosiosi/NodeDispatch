@@ -149,7 +149,8 @@ bool parsePackageStatus(const std::string& token, PackageStatus& out)
 }
 
 // Lee centavos sin lanzar: std::stoll tumbaba la CLI con una entrada mala y
-// aceptaba prefijos como "12abc".
+// aceptaba prefijos como "12abc". Los negativos y el desbordamiento los corta
+// registerPackage.
 bool parseCents(const std::string& text, std::int64_t& out)
 {
     std::istringstream in(text);

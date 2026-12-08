@@ -353,3 +353,27 @@ TEST_CASE("rechaza textos con caracteres de control y el snapshot sigue entero (
 
     std::remove(path.c_str());
 }
+
+TEST_CASE("round-trip: barra invertida y comillas en un campo (S4.2)")
+{
+    NodeDispatch original;
+    Agency agency;
+    agency.id = "AG-RARA";
+    agency.name = "Barra \\ y \"comillas\"";
+    REQUIRE(original.addAgency(agency, ""));
+    REQUIRE(original.save(kFileA));
+
+    NodeDispatch cargado;
+    REQUIRE(cargado.load(kFileA));
+
+    const auto leida = cargado.findAgency("AG-RARA");
+    REQUIRE(leida.has_value());
+    CHECK(leida->name == agency.name);
+
+    // Y el volcado sigue siendo estable byte a byte.
+    REQUIRE(cargado.save(kFileB));
+    CHECK(readFile(kFileA) == readFile(kFileB));
+
+    removeFile(kFileA);
+    removeFile(kFileB);
+}

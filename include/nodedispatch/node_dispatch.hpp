@@ -92,8 +92,9 @@ public:
     bool updateClient(const Client& client);
 
     // --- Paquetes -----------------------------------------------------------
-    // Rechaza codigo duplicado, peso <= 0, importe negativo, agencia destino
-    // inexistente y cliente no registrado. Normaliza el pago:
+    // Rechaza codigo duplicado, peso <= 0, importe negativo, importe que
+    // desbordaria totalCents, estado final (DELIVERED, OUT_FOR_DELIVERY,
+    // RETURNED), agencia destino inexistente y cliente no registrado. Normaliza el pago:
     //   PREPAID           => PAID
     //   CASH_ON_DELIVERY  => PENDING
     // Un Package{} por defecto es un estado neutro previo al registro: no es
