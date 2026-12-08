@@ -45,10 +45,14 @@ coverage/
 
 # Datos generados (snapshots, logs, WAL opcional)
 data/
+nodedispatch.dat
 *.log
 *.wal
 *.snapshot
 *.tmp
+
+# Paquetes de entrega
+dist/
 
 # Entornos e IDE
 .vscode/
@@ -64,3 +68,4 @@ Thumbs.db
 # Variables de entorno
 .env
 .env.*
+build-*/

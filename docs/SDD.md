@@ -246,6 +246,19 @@ enum class ReturnReason {
     CANCELLED
 };
 
+// --- Resultado de operaciones de la fachada (S1.3, S1.5) --------------------
+// La API publica no lanza excepciones de negocio: devuelve este codigo.
+enum class OperationResult {
+    OK,
+    NOT_FOUND,
+    DUPLICATE,
+    INVALID_STATE,
+    INVALID_INPUT
+};
+
+// Texto legible para el usuario, estable y sin excepciones.
+constexpr const char* toMessage(OperationResult result) noexcept;
+
 } // namespace nodedispatch
 ```
 
@@ -327,6 +340,12 @@ struct PackageEvent {
   `Package`. El inventario por agencia y la cola de despacho guardan **códigos de
   rastreo**, no copias completas.
 - **Niveles de servicio:** `enum class` en lugar de enteros mágicos.
+- **Tamaño de los structs (medido):** con `std::string` de 32 bytes en x86-64 y
+  GCC 13.3, `sizeof` da `Address` 128, `Client` 256, `Agency` 224 y `Package` 192.
+  Son cifras de referencia para estimar memoria, no un contrato: dependen de la
+  ABI. `tests/types_test.cpp` las comprueba en función de `sizeof(std::string)`,
+  así que siguen valiendo en otras plataformas y detectan un campo de más o de
+  menos.
 
 ---
 
@@ -340,12 +359,38 @@ struct PackageEvent {
 | `REGISTERED` | `RETURNED` | Cancelación antes del envío. |
 | `IN_TRANSIT` | `AT_LOCAL_AGENCY` | Llega a la agencia destino. |
 | `AT_LOCAL_AGENCY` | `OUT_FOR_DELIVERY` | Solo si `deliveryMethod == HOME_DELIVERY`. |
-| `AT_LOCAL_AGENCY` | `DELIVERED` | Retiro en agencia y pago válido. |
+| `AT_LOCAL_AGENCY` | `DELIVERED` | Pago válido. Cubre el retiro en agencia y también la entrega a domicilio sin pasar por `OUT_FOR_DELIVERY`; el método de entrega solo cambia el recargo (5.2). |
 | `OUT_FOR_DELIVERY` | `DELIVERED` | Pago válido (ver 5.2). |
 | `OUT_FOR_DELIVERY` | `RETURNED` | Destinatario ausente. |
 | `AT_LOCAL_AGENCY` | `RETURNED` | Pago fallido o vencimiento de retiro. |
 
 Cualquier transición no listada se rechaza con un error de dominio.
+
+```mermaid
+stateDiagram-v2
+    [*] --> REGISTERED: registerPackage
+    REGISTERED --> IN_TRANSIT: salida confirmada
+    REGISTERED --> RETURNED: cancelacion
+    IN_TRANSIT --> AT_LOCAL_AGENCY: llega a la agencia destino
+    AT_LOCAL_AGENCY --> OUT_FOR_DELIVERY: solo HOME_DELIVERY
+    AT_LOCAL_AGENCY --> DELIVERED: pago valido (retiro o domicilio)
+    OUT_FOR_DELIVERY --> DELIVERED: pago valido
+    OUT_FOR_DELIVERY --> RETURNED: destinatario ausente
+    AT_LOCAL_AGENCY --> RETURNED: pago fallido o vencimiento
+    DELIVERED --> [*]
+    RETURNED --> [*]
+```
+
+La tabla y el diagrama son la misma regla: `canTransition(from, to, paymentStatus,
+deliveryMethod)` en `TrackingEngine`, que es lo que aplica `updateStatus` y lo que
+usa la fachada al despachar.
+
+La tabla tiene **ocho filas** y el código acepta **nueve** combinaciones. La novena es
+`AT_LOCAL_AGENCY → DELIVERED` con `HOME_DELIVERY`: la tabla no la distingue porque la
+condición es la misma (pago válido) y el método de entrega ya tiene su propio efecto
+en el recargo. Entregar a domicilio sin pasar por `OUT_FOR_DELIVERY` es un atajo
+permitido, no el camino normal; el camino normal es `AT_LOCAL_AGENCY →
+OUT_FOR_DELIVERY → DELIVERED`.
 
 ### 5.2 Reglas Financieras
 
@@ -368,6 +413,9 @@ La cola de cada agencia ordena por:
 
 1. `ServiceLevel`: `EXPRESS_24H` (1) antes que `PRIORITY` (2) antes que `STANDARD` (3).
 2. `createdAt`: el paquete más antiguo primero (desempate FIFO).
+3. `trackingCode`: desempate estable cuando el nivel y `createdAt` coinciden. Hace el
+   orden total, de modo que el heap sea reproducible sin depender del orden de
+   inserción.
 
 ```cpp
 struct DispatchCmp {
@@ -375,7 +423,9 @@ struct DispatchCmp {
     bool operator()(const DispatchEntry& a, const DispatchEntry& b) const {
         if (a.level != b.level)
             return static_cast<int>(a.level) < static_cast<int>(b.level);
-        return a.createdAt < b.createdAt;
+        if (a.createdAt != b.createdAt)
+            return a.createdAt < b.createdAt;
+        return a.trackingCode < b.trackingCode;
     }
 };
 ```
@@ -388,6 +438,11 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
 
 ## 6. Diseño Detallado por Módulo
 
+El diagrama de clases y de las estructuras de DeSiGNAR usadas está en
+[`docs/diagrams/classes.md`](diagrams/classes.md) (fuente Mermaid:
+[`classes.mmd`](diagrams/classes.mmd)). Resume la composición de la fachada, las
+relaciones del dominio y qué estructura de DeSiGNAR respalda cada módulo.
+
 ### 6.1 GeographicHierarchy
 
 - **Estructura:** `Designar::MTreeNode<Agency>` para el árbol y
@@ -399,13 +454,15 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
   - `findAgency(id)`: busca en el índice y devuelve una copia del `Agency`.
   - `listDescendants(id)`: recorrido DFS con `for_each_child` o BFS con
     `Designar::ListQueue`.
-  - `destroy()`: llama a `MTreeNode<Agency>::destroy_tree(root)` y limpia el índice.
+  - `clear()`: destruye el árbol con `MTreeNode<Agency>::destroy_tree(root)` y vacía el
+    índice de búsqueda. Es el nombre que expone `GeographicHierarchy`.
 - **Limitación conocida:** `MTreeNode` solo expone `remove_first_child` y
   `remove_last_child`; no hay eliminación arbitraria de un hijo intermedio. Para el
   MVP la jerarquía es de solo inserción; si se necesita eliminar, se restringe a
   hojas o se reconstruye el subárbol.
-- **RAII:** una clase `AgencyTree` envuelve el nodo raíz y libera la memoria en su
-  destructor para evitar fugas.
+- **Sin clase envolvente:** no existe una clase `AgencyTree`. `GeographicHierarchy`
+  guarda el nodo raíz y llama a `destroy_tree` en su destructor y en `clear()`, que es
+  lo que evita la fuga.
 
 ### 6.2 TrackingEngine
 
@@ -416,7 +473,8 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
   - `track(code)`: devuelve `std::optional<Package>` (copia), nunca un puntero
     interno.
   - `updatePayment`, `updateStatus`: buscan el paquete, validan la transición y
-    modifican el valor.
+    modifican el valor. Reciben `now` (0 por defecto) y, si viene distinto de 0,
+    actualizan `updatedAt`; el motor nunca consulta el reloj.
 - **Rehashing:** automático en DeSiGNAR al superar $\alpha = 0.75$. No se
   implementa rehashing propio.
 
@@ -425,8 +483,11 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
 - **Estructura:** por cada agencia, un `TreeMap` con backend `RbTree` (o un
   `RbTree<std::string>` si solo se almacenan códigos).
 - **Operaciones:** `add(code)`, `remove(code)`, `contains(code)`, `listSorted()`.
-- **Uso:** el inventario guarda los códigos de los paquetes cuya agencia destino es
-  esa agencia. El estado real del paquete se consulta en `TrackingEngine`.
+- **Uso:** el inventario guarda los códigos de los paquetes que están **físicamente**
+  en esa agencia, es decir, los que están en estado `AT_LOCAL_AGENCY`. Es una
+  consulta de stock presente, no una previsión por destino: coincide con lo que
+  `packagesAtAgency` lista y con lo único que `dispatchNextPackage` puede sacar
+  (§5.1 y §6.4). El estado real del paquete se consulta en `TrackingEngine`.
 - **Orden:** el recorrido in-order del árbol entrega el inventario ordenado por
   código de rastreo.
 
@@ -462,12 +523,18 @@ cuyo paquete ya no esté `AT_LOCAL_AGENCY` o no pertenezca a la agencia solicita
 
 ### 6.7 Presentation Layer
 
-- **CLI (obligatoria para la demo):** menú de comandos
+- **CLI (herramienta de pruebas):** menú de comandos
   (`agency add`, `agency tree`, `package register`, `package track`,
-  `package pay`, `package dispatch`, `report`, `save`, `load`).
-- **SFML (opcional):** ventana simple que dibuja el árbol de agencias y el estado
-  de los paquetes. Consume la misma fachada; no accede a las estructuras internas.
-  Si el tiempo aprieta, la demo por CLI es suficiente.
+  `package pay`, `package dispatch`, `report`, `save`, `load`) y modo
+  `--script`. No es la entrega al cliente.
+- **SFML (producto principal, S4.1):** siete pantallas (Registrar, Clientes,
+  Agencias, Operar, Rastrear, Reportes y Ayuda) con ratón y teclado. Toda la
+  lógica vive en `demo/gui_model.{hpp,cpp}`, que consume la misma fachada y no
+  accede a las estructuras internas; `demo/sfml_demo.cpp` solo dibuja y traduce
+  eventos. El modelo se prueba con doctest (`tests/gui_model_test.cpp`) y se
+  compila aunque `BUILD_SFML=OFF`, así que `include/` y `src/` siguen sin
+  depender de SFML. La GUI carga la fuente junto al ejecutable (`assets/`) con
+  respaldo en las rutas del sistema, y persiste en `nodedispatch.dat`.
 
 ---
 
@@ -482,9 +549,15 @@ public:
     bool addAgency(const Agency& agency, const std::string& parentId);
     std::optional<Agency> findAgency(const std::string& id) const;
     DynArray<Agency> listDescendants(const std::string& id) const;
+    DynArray<Agency> listAgencies() const;
+    bool renameAgency(const std::string& id, const std::string& name,
+                      const Address& location);
 
     // --- Clientes ---
     bool registerClient(const Client& client);
+    std::optional<Client> findClient(const std::string& nationalId) const;
+    DynArray<Client> listClients() const;
+    bool updateClient(const Client& client);
 
     // --- Paquetes ---
     bool registerPackage(const Package& pkg);
@@ -492,6 +565,8 @@ public:
     bool updatePaymentStatus(const std::string& trackingCode, PaymentStatus status);
     bool updatePackageStatus(const std::string& trackingCode, PackageStatus status);
     bool cancelPackage(const std::string& trackingCode);
+    bool scanPackage(const std::string& trackingCode, const std::string& agencyId);
+    DynArray<PackageEvent> packageHistory(const std::string& trackingCode) const;
 
     // --- Despacho ---
     std::optional<Package> dispatchNextPackage(const std::string& agencyId);
@@ -510,19 +585,93 @@ public:
 ```
 
 **Política de errores:** la API pública no lanza excepciones de negocio. Devuelve
-`bool` o `std::optional`. Las excepciones de DeSiGNAR (por ejemplo, `find` sobre una
-clave inexistente) se capturan en la fachada y se traducen a un resultado seguro.
+`bool` o `std::optional`. No hay `try/catch` en la fachada porque las operaciones de
+DeSiGNAR que se usan (`insert`, `search`, `remove`) **no lanzan** ante una clave
+ausente: devuelven `nullptr` o un valor por defecto, y el dominio traduce eso a
+`OperationResult`. Si una operación lanzara por falta de memoria, la excepción
+propagaría: no se promete lo que no está implementado.
+
+Los códigos de error son `OperationResult` (SDD 4.1). Para mensajes de usuario
+estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
+`noexcept` y no asigna memoria.
 
 **Contratos:**
 
+- Toda entrada de texto (`registerClient`, `updateClient`, `addAgency`,
+  `renameAgency`, `registerPackage`) rechaza caracteres de control (menores que
+  `0x20` o `0x7F`): un `\n` literal partiría el registro del snapshot ND1 y
+  `load()` ya no releería el archivo.
 - `registerPackage`: rechaza códigos duplicados, peso $\le 0$, importes negativos,
-  agencia destino inexistente o cliente no registrado.
+  importes que desbordarían `totalCents`, estados finales
+  (`DELIVERED`, `OUT_FOR_DELIVERY`, `RETURNED`), agencia destino inexistente o
+  cliente no registrado.
+- `updateClient`: corrige nombre, teléfono y dirección de un cliente ya
+  registrado. La cédula es la clave del `ClientIndex` y **no** se puede cambiar:
+  para eso se registra otro cliente y se deja de usar el anterior.
+- `renameAgency`: actualiza nombre y ubicación. No cambia `id` ni `parentId`: la
+  jerarquía sigue siendo de solo inserción.
+- `scanPackage`: escaneo físico en una sede. `REGISTERED` pasa a `IN_TRANSIT`;
+  `IN_TRANSIT` pasa a `AT_LOCAL_AGENCY` si la sede es la destino y, si no, solo
+  deja un evento de paso. Cualquier otro estado devuelve `false`.
+- `packageHistory`: copia de los eventos del paquete con la sede de cada uno.
 - `updatePackageStatus`: valida la transición según la tabla 5.1 y la regla 5.2.
+  Las transiciones nombradas (`OUT_FOR_DELIVERY`, `DELIVERED`, `RETURNED`) se
+  hacen por aquí: no hay métodos `mark*` separados en la fachada. El criterio
+  vive una sola vez en `canTransition()` (`TrackingEngine`).
 - `dispatchNextPackage`: solo extrae paquetes `AT_LOCAL_AGENCY` de la agencia
   indicada; actualiza el estado y el historial antes de devolver la copia.
+- `totalCents(package)`: base más recargo de última milla solo en
+  `HOME_DELIVERY`, en centavos enteros. `totalRevenueCents()` la reutiliza.
 - Ninguna función devuelve punteros o referencias a memoria interna.
 
 ---
+
+### 7.1 Flujo de despacho (secuencia)
+
+```mermaid
+sequenceDiagram
+    actor Op as Operador (CLI)
+    participant F as NodeDispatch (fachada)
+    participant Q as PriorityDispatchQueue
+    participant T as TrackingEngine
+    participant I as InventoryIndex
+    participant A as AuditLog
+
+    Op->>F: dispatchNextPackage(agencyId)
+    F->>Q: dispatch(agencyId, packages)
+    Q->>T: find(codigo) + estado actual
+    alt entrada obsoleta
+        Q-->>Q: se descarta (lazy deletion)
+    else paquete no despachable (COD impago)
+        Q-->>F: se aparta y vuelve a la cola
+    else paquete elegible
+        Q-->>F: DispatchEntry
+        F->>T: updateStatus(OUT_FOR_DELIVERY o DELIVERED)
+        T-->>F: OperationResult
+        F->>I: remove(agencia, codigo)
+        F->>A: append(PackageEvent)
+        F-->>Op: Package (copia)
+    end
+```
+
+Si el paquete no puede salir —Cobro Destino sin pagar— la fachada lo devuelve a la
+cola al final del intento, para que no bloquee a los que sí pueden despacharse.
+
+### 7.2 Revisión final del SDD contra la implementación
+
+Comprobado antes de cerrar la v4, sección por sección:
+
+| Sección | Qué dice el SDD | Qué hace el código |
+| :--- | :--- | :--- |
+| §4.1 | seis enums y `OperationResult` | `types.hpp`, con `static_assert` de valores y `toMessage` constexpr |
+| §4.3 | texto en `std::string`, dinero en centavos | `static_assert` por campo en `types_test.cpp`; `totalCents` en `package.hpp` |
+| §5.1 | tabla de transiciones | `canTransition`, con la misma tabla y las condiciones del 5.2 |
+| §5.2 | total = base + recargo solo a domicilio; COD exige pago | `totalCents` y la condición de `DELIVERED` |
+| §6.2 | `track` devuelve copia | `TrackingEngine::find` devuelve `std::optional<Package>` |
+| §6.3 | inventario = stock presente | `InventoryIndex` indexa al llegar; corregido en S3.1 |
+| §6.4 | cola por agencia con eliminación perezosa | `PriorityDispatchQueue`, con descarte por estado, agencia, nivel y hora |
+| §6.6 | snapshot ND1 | `save`/`load` con round-trip byte a byte |
+| §7 | 22 métodos `bool` / `optional` / `DynArray` | contrato congelado; sin `mark*` públicos |
 
 ## 8. Concurrencia (Mejora Opcional)
 
@@ -572,7 +721,7 @@ FetchContent_Declare(Designar
     GIT_TAG        v4.0.1)
 FetchContent_MakeAvailable(Designar)
 
-target_link_libraries(nodedispatch PRIVATE Designar::Designar)
+target_link_libraries(nodedispatch_core PUBLIC Designar::Designar)
 ```
 
 - **Licencia:** DeSiGNAR es MIT; se conserva la atribución.
@@ -601,7 +750,7 @@ target_link_libraries(nodedispatch PRIVATE Designar::Designar)
 
 | Semana | Foco | Entregable |
 | :--- | :--- | :--- |
-| **1** | CMake + DeSiGNAR, modelos, `AgencyTree`, `TrackingEngine`, esqueleto CLI | Agregar agencias; registrar y rastrear paquetes |
+| **1** | CMake + DeSiGNAR, modelos, `GeographicHierarchy`, `TrackingEngine`, esqueleto CLI | Agregar agencias; registrar y rastrear paquetes |
 | **2** | Inventario RB, máquina de estados, pagos, `DynHeap` con lazy deletion | Pagar, despachar y cambiar estado |
 | **3** | Reportes, snapshot, integración, suite de pruebas | Flujo completo + persistencia |
 | **4** | Hardening, documentación, benchmarks, presentación, colchón | Demo final + SDD v1.1 + README |

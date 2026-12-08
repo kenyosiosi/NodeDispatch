@@ -1,0 +1,94 @@
+> # Guion de regresion de la CLI (S3.11).
+> # Lo ejecuta CTest como `cli_edge_cases`. Comprueba normalizacion de pago,
+> # rechazos del contrato de registro, transiciones invalidas y persistencia (S4.2).
+> # La salida esperada esta en scripts/cli_edge_cases.expected y se compara
+> # completa, en orden, con scripts/check_cli_output.cmake.
+> 
+> # --- Base: estas ordenes deben terminar en OK ---
+> client add V-1 Ana Perez
+OK client add V-1
+> client add V-2 Luis Gomez
+OK client add V-2
+> agency add AG-CCS - Caracas
+OK agency add AG-CCS
+> agency add AG-CCS-CH AG-CCS Chacao
+OK agency add AG-CCS-CH
+> 
+> # --- Normalizacion: PREPAID => PAID, COD => PENDING (con recargo) ---
+> package register ND-900001 AG-CCS-CH V-1 V-2 1500 PREPAID AGENCY EXPRESS
+OK package register ND-900001
+> package track ND-900001
+paquete ND-900001 estado=REGISTERED pago=PAID agencia=AG-CCS-CH totalCents=1500
+> package register ND-900002 AG-CCS-CH V-1 V-2 2000 COD HOME PRIORITY
+OK package register ND-900002
+> package track ND-900002
+paquete ND-900002 estado=REGISTERED pago=PENDING agencia=AG-CCS-CH totalCents=2300
+> 
+> # --- Rechazos de registerPackage (SDD 5.2) ---
+> package register ND-900001 AG-CCS-CH V-1 V-2 1500 PREPAID AGENCY
+ERROR package register ND-900001
+> package register ND-900003 AG-CCS-CH V-1 V-2 -1 PREPAID AGENCY
+ERROR package register ND-900003
+> # Importe no numerico: no debe tumbar la CLI (S3.11).
+> package register ND-900010 AG-CCS-CH V-1 V-2 abc PREPAID AGENCY
+ERROR package register: importe invalido
+> package register ND-900011 AG-CCS-CH V-1 V-2 12abc PREPAID AGENCY
+ERROR package register: importe invalido
+> package register ND-900004 AG-NOEXISTE V-1 V-2 100 PREPAID AGENCY
+ERROR package register ND-900004
+> package register ND-900005 AG-CCS-CH V-NOEXISTE V-2 100 PREPAID AGENCY
+ERROR package register ND-900005
+> package register ND-900006 AG-CCS-CH V-1 V-NOEXISTE 100 PREPAID AGENCY
+ERROR package register ND-900006
+> package register ND-900007 AG-CCS-CH V-1 V-2 100 PREPAID AGENCY INVALido
+ERROR package register: nivel de servicio invalido
+> package register ND-900008 AG-CCS-CH V-1 V-2 100 INVALido AGENCY
+ERROR package register: tipo de pago invalido
+> package register ND-900009 AG-CCS-CH V-1 V-2 100 PREPAID INVALido
+ERROR package register: metodo de entrega invalido
+> 
+> # --- Consultas, estados y transiciones invalidas ---
+> package track ND-999999
+ERROR package track ND-999999 (no existe)
+> package pay ND-999999 PAID
+ERROR package pay ND-999999 PAID
+> package pay ND-900001 INVALido
+ERROR package pay: estado invalido
+> package status ND-900001 INVALido
+ERROR package status: estado invalido
+> package status ND-900001 DELIVERED
+ERROR package status ND-900001 DELIVERED
+> package cancel ND-900001
+OK package cancel ND-900001
+> package cancel ND-900001
+ERROR package cancel ND-900001
+> package dispatch AG-NOEXISTE
+ERROR package dispatch AG-NOEXISTE (nada elegible)
+> agency tree AG-NOEXISTE
+ERROR agency tree AG-NOEXISTE (no existe)
+> report status INVALido
+ERROR report status: estado invalido
+> report agency AG-NOEXISTE
+agencia=AG-NOEXISTE total=0
+> 
+> # --- Persistencia (S4.2): save, load y archivo inexistente ---
+> # Rutas relativas: CTest ejecuta el test en el directorio de build, asi que el
+> # mismo guion vale en Linux, macOS y Windows (donde /tmp no existe).
+> # El save toma la foto con ND-900002 aun en REGISTERED; el cancel posterior y el
+> # load de vuelta prueban que la carga restaura el estado guardado.
+> save cli_edge_cases.nd1
+OK save cli_edge_cases.nd1
+> package cancel ND-900002
+OK package cancel ND-900002
+> package track ND-900002
+paquete ND-900002 estado=RETURNED pago=PENDING agencia=AG-CCS-CH totalCents=2300
+> load cli_edge_cases.nd1
+OK load cli_edge_cases.nd1
+> package track ND-900002
+paquete ND-900002 estado=REGISTERED pago=PENDING agencia=AG-CCS-CH totalCents=2300
+> report revenue
+ingresosCents=1500
+> load cli_edge_cases-noexiste.nd1
+ERROR load cli_edge_cases-noexiste.nd1
+> 
+> quit
