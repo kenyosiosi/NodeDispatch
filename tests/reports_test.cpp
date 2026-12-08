@@ -61,16 +61,37 @@ struct Fixture {
         app.registerClient(cliente("V-2"));
 
         // AG-CCS: dos entregados (uno a domicilio) y uno en agencia.
-        app.registerPackage(paquete("ND-1", "AG-CCS", DeliveryMethod::HOME_DELIVERY,
-                                    PackageStatus::DELIVERED, 1795000001));
-        app.registerPackage(paquete("ND-2", "AG-CCS", DeliveryMethod::AGENCY_PICKUP,
-                                    PackageStatus::DELIVERED, 1795000002));
-        app.registerPackage(paquete("ND-3", "AG-CCS", DeliveryMethod::AGENCY_PICKUP,
-                                    PackageStatus::AT_LOCAL_AGENCY, 1795000003));
+        // Los paquetes se registran en REGISTERED y luego se transicionan.
+        REQUIRE(app.registerPackage(paquete("ND-1", "AG-CCS",
+                                            DeliveryMethod::HOME_DELIVERY,
+                                            PackageStatus::REGISTERED,
+                                            1795000001)));
+        REQUIRE(app.updatePackageStatus("ND-1", PackageStatus::IN_TRANSIT));
+        REQUIRE(app.updatePackageStatus("ND-1", PackageStatus::AT_LOCAL_AGENCY));
+        REQUIRE(app.updatePackageStatus("ND-1", PackageStatus::OUT_FOR_DELIVERY));
+        REQUIRE(app.updatePackageStatus("ND-1", PackageStatus::DELIVERED));
+
+        REQUIRE(app.registerPackage(paquete("ND-2", "AG-CCS",
+                                            DeliveryMethod::AGENCY_PICKUP,
+                                            PackageStatus::REGISTERED,
+                                            1795000002)));
+        REQUIRE(app.updatePackageStatus("ND-2", PackageStatus::IN_TRANSIT));
+        REQUIRE(app.updatePackageStatus("ND-2", PackageStatus::AT_LOCAL_AGENCY));
+        REQUIRE(app.updatePackageStatus("ND-2", PackageStatus::DELIVERED));
+
+        REQUIRE(app.registerPackage(paquete("ND-3", "AG-CCS",
+                                            DeliveryMethod::AGENCY_PICKUP,
+                                            PackageStatus::REGISTERED,
+                                            1795000003)));
+        REQUIRE(app.updatePackageStatus("ND-3", PackageStatus::IN_TRANSIT));
+        REQUIRE(app.updatePackageStatus("ND-3", PackageStatus::AT_LOCAL_AGENCY));
 
         // AG-VAL: uno en transito.
-        app.registerPackage(paquete("ND-4", "AG-VAL", DeliveryMethod::HOME_DELIVERY,
-                                    PackageStatus::IN_TRANSIT, 1795000004));
+        REQUIRE(app.registerPackage(paquete("ND-4", "AG-VAL",
+                                            DeliveryMethod::HOME_DELIVERY,
+                                            PackageStatus::REGISTERED,
+                                            1795000004)));
+        REQUIRE(app.updatePackageStatus("ND-4", PackageStatus::IN_TRANSIT));
     }
 };
 

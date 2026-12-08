@@ -71,4 +71,32 @@ constexpr const char* nameOf(ServiceLevel level) noexcept
     return "DESCONOCIDO";
 }
 
+constexpr const char* nameOf(PaymentType type) noexcept
+{
+    switch (type)
+    {
+    case PaymentType::PREPAID:
+        return "PREPAID";
+    case PaymentType::CASH_ON_DELIVERY:
+        return "CASH_ON_DELIVERY";
+    }
+    return "DESCONOCIDO";
+}
+
+constexpr const char* nameOf(ReturnReason reason) noexcept
+{
+    switch (reason)
+    {
+    case ReturnReason::NONE:
+        return "NONE";
+    case ReturnReason::PAYMENT_FAILED:
+        return "PAYMENT_FAILED";
+    case ReturnReason::RECIPIENT_ABSENT:
+        return "RECIPIENT_ABSENT";
+    case ReturnReason::CANCELLED:
+        return "CANCELLED";
+    }
+    return "DESCONOCIDO";
+}
+
 } // namespace nodedispatch
