@@ -1,5 +1,9 @@
 # Cobertura de pruebas (S4.6)
 
+> Snapshot de S4.6: el recuento es 117/117 y las cifras son anteriores a la
+> auditoría de S3.1/S4.2 y al empaquetado de S4.13. El total actual de `ctest`
+> sobre `development` es 136/136; este documento no se ha vuelto a medir.
+
 Reporte generado con **gcovr** sobre la build instrumentada de la suite de
 doctest/CTest. Mide cobertura de **líneas** del código propio (`src/`,
 `include/` y el modelo de la GUI); no incluye `tests/` ni `_deps/`.
