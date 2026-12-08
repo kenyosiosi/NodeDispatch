@@ -211,5 +211,7 @@ disponible como respaldo. Requisitos y límites:
 - Los datos se guardan en `$XDG_DATA_HOME/nodedispatch`, o en
   `~/.local/share/nodedispatch` si `XDG_DATA_HOME` no está definida. Si `HOME`
   es de solo lectura, la app arranca en modo demo con un directorio temporal.
-- Para reconstruir el AppImage hace falta `curl` y `appimagetool`, que se
-  descarga a `/tmp` si no existe; se puede señalar otro con `APPIMAGETOOL`.
+- Para reconstruir el AppImage hace falta `curl`: el script descarga
+  `appimagetool` (commit `5735cc5`) a un directorio temporal, verifica su
+  SHA-256 y lo borra al terminar. Si aguas arriba cambia el binario, la
+  comprobación falla en vez de ejecutar una versión desconocida.

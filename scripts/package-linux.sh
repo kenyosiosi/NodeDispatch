@@ -65,14 +65,18 @@ echo "Listo: dist/$NAME.zip"
 # trae. Solo se empaqueta el binario, assets/ y el icono.
 APPIMAGE="NodeDispatch-$VERSION-x86_64.AppImage"
 APPDIR="dist/NodeDispatch.AppDir"
-TOOL="${APPIMAGETOOL:-/tmp/appimagetool-x86_64.AppImage}"
+# appimagetool continuous, commit 5735cc5 (2023-03-08). La URL es movil:
+# el hash fija la version y falla en vez de ejecutar un binario distinto.
+TOOL_SHA256="b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2"
+TOOL_DIR=$(mktemp -d)
+trap 'rm -rf "$TOOL_DIR"' EXIT
+TOOL="$TOOL_DIR/appimagetool-x86_64.AppImage"
 
-if [ ! -x "$TOOL" ]; then
-    echo "==> Descargando appimagetool"
-    curl -fsSL -o "$TOOL" \
-        https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
-    chmod +x "$TOOL"
-fi
+echo "==> Descargando appimagetool (5735cc5)"
+curl -fsSL -o "$TOOL" \
+    https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+echo "$TOOL_SHA256  $TOOL" | sha256sum -c -
+chmod +x "$TOOL"
 
 echo "==> Armando dist/$APPIMAGE"
 rm -rf "$APPDIR" "dist/$APPIMAGE"
@@ -85,9 +89,12 @@ ln -s nodedispatch.png "$APPDIR/.DirIcon"
 cat > "$APPDIR/nodedispatch.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
+Version=1.0
 Name=NodeDispatch
+Comment=Motor de logistica en memoria
 Exec=nodedispatch_gui
 Icon=nodedispatch
+StartupWMClass=nodedispatch_gui
 Categories=Office;
 Terminal=false
 EOF
