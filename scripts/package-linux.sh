@@ -59,3 +59,59 @@ EOF
 (cd dist && cmake -E tar cf "$NAME.zip" --format=zip "$NAME")
 
 echo "Listo: dist/$NAME.zip"
+
+# --- AppImage ----------------------------------------------------------------
+# No se bundlean X11, freetype, udev ni compañía: cualquier escritorio ya los
+# trae. Solo se empaqueta el binario, assets/ y el icono.
+APPIMAGE="NodeDispatch-$VERSION-x86_64.AppImage"
+APPDIR="dist/NodeDispatch.AppDir"
+TOOL="${APPIMAGETOOL:-/tmp/appimagetool-x86_64.AppImage}"
+
+if [ ! -x "$TOOL" ]; then
+    echo "==> Descargando appimagetool"
+    curl -fsSL -o "$TOOL" \
+        https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+    chmod +x "$TOOL"
+fi
+
+echo "==> Armando dist/$APPIMAGE"
+rm -rf "$APPDIR" "dist/$APPIMAGE"
+mkdir -p "$APPDIR/usr/bin/assets"
+cp "$BUILD_DIR/nodedispatch_gui" "$APPDIR/usr/bin/"
+cp assets/DejaVuSans.ttf assets/LICENSE-DejaVuSans.txt "$APPDIR/usr/bin/assets/"
+cp assets/nodedispatch.png "$APPDIR/"
+ln -s nodedispatch.png "$APPDIR/.DirIcon"
+
+cat > "$APPDIR/nodedispatch.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=NodeDispatch
+Exec=nodedispatch_gui
+Icon=nodedispatch
+Categories=Office;
+Terminal=false
+EOF
+
+cat > "$APPDIR/AppRun" <<'EOF'
+#!/bin/sh
+# Los datos van a XDG_DATA_HOME (o ~/.local/share) y el CWD es esa carpeta:
+# ahi escribe GuiModel su nodedispatch.dat. Con HOME de solo lectura se usa
+# un temporal: se abre en modo demo en vez de fallar al guardar.
+set -eu
+HERE=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+DATA="${XDG_DATA_HOME:-${HOME:-/tmp}/.local/share}/nodedispatch"
+if ! mkdir -p "$DATA" 2>/dev/null || [ ! -w "$DATA" ]; then
+    DATA="${TMPDIR:-/tmp}/nodedispatch-demo-$$"
+    mkdir -p "$DATA"
+fi
+cd "$DATA"
+exec "$HERE/usr/bin/nodedispatch_gui" "$@"
+EOF
+chmod +x "$APPDIR/AppRun"
+
+# FUSE2 no está en WSL ni en CI: el propio appimagetool se extrae antes de
+# usar la APPDIR, y el AppImage resultante admite --appimage-extract-and-run.
+APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --appimage-extract-and-run \
+    "$APPDIR" "dist/$APPIMAGE"
+
+echo "Listo: dist/$APPIMAGE"

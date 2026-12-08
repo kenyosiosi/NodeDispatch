@@ -197,3 +197,19 @@ ese mínimo habría que compilar el paquete en una distro más vieja.
 `scripts/package-linux.sh` saca la versión del `project(... VERSION ...)` de
 `CMakeLists.txt` y compila con 4 hilos (`JOBS`) porque SFML entero agota la
 memoria de WSL si se lanzan todos los núcleos.
+
+El mismo script deja además `dist/NodeDispatch-1.0.0-x86_64.AppImage`. Se abre
+con doble clic o con `./NodeDispatch-1.0.0-x86_64.AppImage`; el ZIP sigue
+disponible como respaldo. Requisitos y límites:
+
+- El AppImage se construye en Ubuntu 24.04 y pide **glibc 2.38** (Igual que el
+  ZIP). No incluye X11, Xrandr, Xcursor, udev, freetype, zlib ni bz2: los toma
+  del escritorio, que ya los tiene.
+- En Ubuntu 22.04+ el runtime necesita **FUSE2** (`libfuse2`). Si no está, se
+  puede abrir con `--appimage-extract-and-run` (o exportando
+  `APPIMAGE_EXTRACT_AND_RUN=1`). En contenedores y CI se usa esa misma opción.
+- Los datos se guardan en `$XDG_DATA_HOME/nodedispatch`, o en
+  `~/.local/share/nodedispatch` si `XDG_DATA_HOME` no está definida. Si `HOME`
+  es de solo lectura, la app arranca en modo demo con un directorio temporal.
+- Para reconstruir el AppImage hace falta `curl` y `appimagetool`, que se
+  descarga a `/tmp` si no existe; se puede señalar otro con `APPIMAGETOOL`.
