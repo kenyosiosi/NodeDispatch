@@ -8,14 +8,23 @@
 
 ## 📌 Estado del Proyecto
 
-**Versión:** `0.1.0` — Semana 1 en progreso (build + tipos base + smoke test).
+**Versión:** `v1.0` — publicada como
+[Release v1.0](https://github.com/kenyosiosi/NodeDispatch/releases/tag/v1.0),
+con tag anotado sobre el commit de cierre de `main`.
 
-El repositorio ya cuenta con la especificación técnica corregida en
-[`docs/SDD.md`](docs/SDD.md), el esqueleto de carpetas, el `.gitignore`, el
-`CMakeLists.txt` con DeSiGNAR v4.0.1 vía `FetchContent`, el smoke test S1.0 que
-valida las cinco estructuras (`MTreeNode`, `TreeMap`/`RbTree`, `HashMap`,
-`DynHeap` y `DynArray`) y el módulo **GeographicHierarchy (S2.1)** con su suite
-de pruebas.
+El motor está completo: jerarquía geográfica, inventario, rastreo, cola de
+despacho por prioridad, reportes, auditoría y fachada, con **136 pruebas** en
+verde y CI en Ubuntu 24.04, macOS 15 y Windows 2022. El producto es la GUI SFML
+de siete pantallas; la CLI se conserva como herramienta de pruebas. La
+especificación técnica sigue en [`docs/SDD.md`](docs/SDD.md).
+
+## ⬇️ Descargas
+
+El [Release v1.0](https://github.com/kenyosiosi/NodeDispatch/releases/tag/v1.0)
+trae dos entregables para Linux x86_64: `NodeDispatch-1.0.0-x86_64.AppImage` y
+`NodeDispatch-1.0.0-linux-x86_64.zip`. Los dos traen el mismo binario y sus
+SHA-256 están en el cuerpo del Release. Requieren glibc 2.38 (Ubuntu 24.04+,
+Debian 13+); para el AppImage, FUSE2 o `--appimage-extract-and-run`.
 
 ## 👥 Autores
 
@@ -54,24 +63,15 @@ mantiene como herramienta interna de pruebas.
 
 ```
 NodeDispatch/
-├── assets/                 # Recursos para la capa SFML (fuentes, iconos)
-├── docs/
-│   └── SDD.md              # Software Design Document (Especificación v1.1)
-├── include/
-│   └── nodedispatch/       # Cabeceras del núcleo
-│       ├── types.hpp       # Enums, OperationResult y tipos de valor
-│       ├── agency.hpp      # Agency
-│       ├── client.hpp      # Client
-│       ├── package.hpp     # Package, DispatchEntry, PackageEvent
-│       └── geographic_hierarchy.hpp  # Jerarquía de agencias (MTreeNode + HashMap)
-├── src/
-│   └── geographic_hierarchy.cpp      # S2.1: árbol N-ario e índice O(1)
-├── tests/
-│   ├── smoke_test.cpp      # S1.0: validación de las 5 estructuras DeSiGNAR
-│   └── hierarchy_test.cpp  # S2.1: casos de la jerarquía geográfica
-├── third_party/            # Dependencias adicionales (DeSiGNAR vía FetchContent)
+├── assets/                 # Fuente DejaVu, licencia, icono y .gitkeep
+├── demo/                   # GUI SFML (sfml_demo.cpp) y su modelo
+├── docs/                   # SDD v1.1 y snapshot de cobertura
+├── include/nodedispatch/   # Cabeceras del núcleo
+├── src/                    # Implementación del núcleo y de la CLI
+├── scripts/                # Build, tests, demo y empaquetado Linux
+├── tests/                  # 136 pruebas (doctest + casos de CTest)
 ├── .gitignore
-├── CMakeLists.txt          # DeSiGNAR v4.0.1 + targets del núcleo
+├── CMakeLists.txt          # DeSiGNAR v4.0.1 + targets del proyecto
 └── README.md
 ```
 
@@ -170,7 +170,8 @@ La CLI (`build/nodedispatch_cli`) sigue disponible para pruebas de dominio:
   `feature/inventory`, `feature/tracking`, `feature/dispatch`, etc.).
 
 Las características se integran a `development` mediante *pull requests* y, una vez
-estables, `development` se fusiona en `main`.
+estables, `development` se fusiona en `main`. El cierre de la semana 4 se hizo
+así: PR `development → main`, merge commit y tag anotado `v1.0`.
 
 ## 📄 Documentación Completa
 
