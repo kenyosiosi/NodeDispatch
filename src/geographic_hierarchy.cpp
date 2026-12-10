@@ -60,6 +60,8 @@ OperationResult GeographicHierarchy::addAgency(const Agency& agency,
         return OperationResult::INVALID_INPUT;
     }
 
+    // El duplicado se detecta antes de validar la raiz: repetir el ID raiz debe
+    // responder DUPLICATE, no INVALID_STATE.
     if (index_.has(agency.id))
     {
         return OperationResult::DUPLICATE;
@@ -90,6 +92,14 @@ OperationResult GeographicHierarchy::addAgency(const Agency& agency,
     // posicion real dentro del arbol.
     node->get_key().parentId = parentId;
 
+    // Insertar en el índice ANTES de enlazar: si el ID ya existe, el nodo aún
+    // no está en el árbol y basta destruirlo, sin desenlazar nada.
+    if (index_.insert(node->get_key().id, node) == nullptr)
+    {
+        Node::destroy_tree(node);
+        return OperationResult::DUPLICATE;
+    }
+
     if (parent == nullptr)
     {
         root_ = node;
@@ -97,23 +107,6 @@ OperationResult GeographicHierarchy::addAgency(const Agency& agency,
     else
     {
         parent->append_child(node);
-    }
-
-    if (index_.insert(node->get_key().id, node) == nullptr)
-    {
-        // No deberia ocurrir (el ID se valido arriba), pero se revierte para no
-        // dejar un nodo en el arbol fuera del indice.
-        if (parent != nullptr)
-        {
-            node = parent->remove_last_child();
-        }
-        else
-        {
-            root_ = nullptr;
-        }
-
-        Node::destroy_tree(node);
-        return OperationResult::DUPLICATE;
     }
 
     return OperationResult::OK;

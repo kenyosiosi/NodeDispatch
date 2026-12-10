@@ -13,7 +13,17 @@ OperationResult AuditLog::append(const PackageEvent& event)
         return OperationResult::INVALID_INPUT;
     }
 
-    events_.append(event); // al final: O(1)
+    // append devuelve una referencia estable al dato del nodo (memoria del heap).
+    PackageEvent& stored = events_.append(event); // al final: O(1)
+
+    // Índice secundario: puntero al dato del nodo, válido mientras viva el nodo.
+    auto* arr = index_.search_or_insert(
+        event.trackingCode, Designar::DynArray<const PackageEvent*>());
+    if (arr != nullptr)
+    {
+        arr->append(&stored);
+    }
+
     return OperationResult::OK;
 }
 
@@ -27,12 +37,15 @@ Designar::DynArray<PackageEvent> AuditLog::history(
         return out;
     }
 
-    for (auto it = events_.begin(); it != events_.end(); ++it)
+    const auto* arr = index_.search(trackingCode);
+    if (arr == nullptr)
     {
-        if (it->trackingCode == trackingCode)
-        {
-            out.append(*it);
-        }
+        return out;
+    }
+
+    for (std::size_t i = 0; i < arr->size(); ++i)
+    {
+        out.append(*(*arr)[i]);
     }
 
     return out;
@@ -40,17 +53,12 @@ Designar::DynArray<PackageEvent> AuditLog::history(
 
 std::size_t AuditLog::count(const std::string& trackingCode) const
 {
-    std::size_t total = 0;
-
-    for (auto it = events_.begin(); it != events_.end(); ++it)
+    const auto* arr = index_.search(trackingCode);
+    if (arr == nullptr)
     {
-        if (it->trackingCode == trackingCode)
-        {
-            ++total;
-        }
+        return 0;
     }
-
-    return total;
+    return static_cast<std::size_t>(arr->size());
 }
 
 Designar::DynArray<PackageEvent> AuditLog::all() const
@@ -71,6 +79,7 @@ std::size_t AuditLog::size() const
 void AuditLog::clear()
 {
     events_.clear();
+    index_.clear();
 }
 
 } // namespace nodedispatch

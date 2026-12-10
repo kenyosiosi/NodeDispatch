@@ -9,15 +9,6 @@
 
 namespace nodedispatch {
 
-namespace {
-
-const PackageStatus kStatuses[] = {
-    PackageStatus::REGISTERED,      PackageStatus::IN_TRANSIT,
-    PackageStatus::AT_LOCAL_AGENCY, PackageStatus::OUT_FOR_DELIVERY,
-    PackageStatus::DELIVERED,       PackageStatus::RETURNED};
-
-} // namespace
-
 std::size_t Reports::countByStatus(PackageStatus status) const
 {
     return app_.packagesByStatus(status).size();
@@ -27,32 +18,30 @@ Designar::DynArray<AgencyTotals> Reports::byAgency() const
 {
     Designar::HashMap<std::string, AgencyTotals> totals;
 
-    for (const PackageStatus status : kStatuses)
+    // Un solo pase por todos los paquetes (evita 6 iteraciones completas).
+    const Designar::DynArray<Package> all = app_.allPackages();
+
+    for (std::size_t i = 0; i < all.size(); ++i)
     {
-        const Designar::DynArray<Package> packages = app_.packagesByStatus(status);
+        const Package& package = all[i];
 
-        for (std::size_t i = 0; i < packages.size(); ++i)
+        AgencyTotals* entry = totals.search_or_insert(package.targetAgencyId, AgencyTotals());
+        if (entry == nullptr)
         {
-            const Package& package = packages[i];
+            continue;
+        }
 
-            AgencyTotals* entry = totals.search_or_insert(package.targetAgencyId, AgencyTotals());
-            if (entry == nullptr)
-            {
-                continue;
-            }
+        entry->agencyId = package.targetAgencyId;
+        ++entry->packages;
 
-            entry->agencyId = package.targetAgencyId;
-            ++entry->packages;
+        if (package.status == PackageStatus::DELIVERED)
+        {
+            ++entry->delivered;
+        }
 
-            if (package.status == PackageStatus::DELIVERED)
-            {
-                ++entry->delivered;
-            }
-
-            if (package.paymentStatus == PaymentStatus::PAID)
-            {
-                entry->revenueCents += totalCents(package);
-            }
+        if (package.paymentStatus == PaymentStatus::PAID)
+        {
+            entry->revenueCents += totalCents(package);
         }
     }
 

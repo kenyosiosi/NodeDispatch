@@ -27,6 +27,20 @@ using nodedispatch::GuiModel;
 using nodedispatch::HistoryRow;
 using nodedispatch::PackageRow;
 
+// El modelo devuelve Designar::DynArray (regla del núcleo). La capa SFML usa
+// std::vector internamente; esta copia convierte entre ambos.
+template <typename T>
+std::vector<T> toVector(const Designar::DynArray<T>& source)
+{
+    std::vector<T> out;
+    out.reserve(source.size());
+    for (std::size_t i = 0; i < source.size(); ++i)
+    {
+        out.push_back(source[i]);
+    }
+    return out;
+}
+
 const sf::Color kBackground(26, 28, 38);
 const sf::Color kPanel(40, 44, 58);
 const sf::Color kPanelAlt(48, 53, 70);
@@ -161,7 +175,9 @@ void drawText(sf::RenderWindow& window, const sf::Font* font,
     }
     sf::Text text;
     text.setFont(*font);
-    text.setString(value);
+    // Los textos del proyecto son UTF-8 ("·", "á"); fromUtf8 evita que cada
+    // byte acentuado se dibuje como un glifo suelto.
+    text.setString(sf::String::fromUtf8(value.begin(), value.end()));
     text.setCharacterSize(size);
     text.setFillColor(color);
     if (centered)
@@ -187,29 +203,63 @@ void drawPanel(sf::RenderWindow& window, const sf::Font* font, float x, float y,
     drawText(window, font, title, 15, x + 16.f, y + 12.f, kText);
 
     const std::size_t maxChars = static_cast<std::size_t>((w - 32.f) / 7.5f);
-    std::istringstream words(body);
-    std::string word;
-    std::string line;
     float ty = y + 38.f;
     const float bottom = y + h - 10.f;
 
-    while (words >> word && ty < bottom)
-    {
-        if (!line.empty() && line.size() + 1 + word.size() > maxChars)
+    // Una "linea" del cuerpo se refluye por palabras y conserva su sangria
+    // inicial: asi el arbol de agencias (depth * 2 espacios) se ve como arbol.
+    const auto drawWrapped = [&](const std::string& raw, float& lineY) {
+        std::size_t indent = 0;
+        while (indent < raw.size() && raw[indent] == ' ')
         {
-            drawText(window, font, line, 13, x + 16.f, ty, bodyColor);
-            ty += 19.f;
-            line.clear();
+            ++indent;
         }
-        if (!line.empty())
+        const std::string prefix = raw.substr(0, indent);
+
+        std::istringstream words(raw);
+        std::string word;
+        std::string line;
+        while (words >> word && lineY < bottom)
         {
-            line += ' ';
+            if (!line.empty() && line.size() + 1 + word.size() > maxChars)
+            {
+                drawText(window, font, prefix + line, 13, x + 16.f, lineY,
+                         bodyColor);
+                lineY += 19.f;
+                line.clear();
+            }
+            if (!line.empty())
+            {
+                line += ' ';
+            }
+            line += word;
         }
-        line += word;
-    }
-    if (!line.empty() && ty < bottom)
+        if (!line.empty() && lineY < bottom)
+        {
+            drawText(window, font, prefix + line, 13, x + 16.f, lineY, bodyColor);
+            lineY += 19.f;
+        }
+    };
+
+    std::size_t start = 0;
+    while (start <= body.size() && ty < bottom)
     {
-        drawText(window, font, line, 13, x + 16.f, ty, bodyColor);
+        const std::size_t nl = body.find('\n', start);
+        const std::string raw =
+            body.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+        if (raw.find_first_not_of(' ') == std::string::npos)
+        {
+            ty += 19.f; // linea en blanco: separa parrafos
+        }
+        else
+        {
+            drawWrapped(raw, ty);
+        }
+        if (nl == std::string::npos)
+        {
+            break;
+        }
+        start = nl + 1;
     }
 }
 
@@ -589,10 +639,10 @@ void drawReports(sf::RenderWindow& window, const sf::Font* font,
                   {model.revenue()}, kSuccess);
 
     drawListPanel(window, font, 24.f, 200.f, 400.f, 240.f,
-                  "Paquetes por estado", model.statusCounts());
+                  "Paquetes por estado", toVector(model.statusCounts()));
 
     drawListPanel(window, font, 448.f, 96.f, 808.f, 344.f, "Totales por agencia",
-                  model.agencyTotals());
+                  toVector(model.agencyTotals()));
 }
 
 void drawHelp(sf::RenderWindow& window, const sf::Font* font)
@@ -615,28 +665,36 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
               "F1 Registrar | F2 Clientes | F3 Agencias | F4 Operar | F5 Rastrear "
               "| F6 Reportes | F7 Ayuda.  Tab: siguiente campo.  Enter: accion "
               "principal de la pantalla.  Esc: salir guardando.  Raton: clic en "
-              "campos, botones y filas.  Las agencias no se borran y no se mueven "
+              "pestanas, campos, botones y filas.  Las agencias no se borran y no se mueven "
               "de padre: solo se crean y se renombran.  La cedula de un cliente es "
               "su clave y no cambia: los demas datos si se editan.");
 }
+
+// Orden, ancho y origen de las pestanas. Lo usan el dibujo y el clic para que
+// una pestana se vea donde se puede pulsar.
+const Screen kTabScreens[7] = {Screen::Register, Screen::Clients,
+                               Screen::Agencies, Screen::Operate,
+                               Screen::Track,    Screen::Reports,
+                               Screen::Help};
+const float kTabFirstX = 20.f;
+const float kTabStep = 174.f;
+const float kTabWidth = 168.f;
+const float kTabY = 16.f;
+const float kTabHeight = 40.f;
 
 void drawTabBar(sf::RenderWindow& window, const sf::Font* font, Screen active)
 {
     const char* labels[7] = {"F1 Registrar", "F2 Clientes", "F3 Agencias",
                              "F4 Operar",     "F5 Rastrear", "F6 Reportes",
                              "F7 Ayuda"};
-    const Screen screens[7] = {Screen::Register, Screen::Clients,
-                               Screen::Agencies, Screen::Operate,
-                               Screen::Track,    Screen::Reports,
-                               Screen::Help};
 
     for (int i = 0; i < 7; ++i)
     {
-        const float x = 20.f + static_cast<float>(i) * 174.f;
-        const bool isActive = screens[i] == active;
+        const float x = kTabFirstX + static_cast<float>(i) * kTabStep;
+        const bool isActive = kTabScreens[i] == active;
 
-        sf::RectangleShape tab(sf::Vector2f(168.f, 40.f));
-        tab.setPosition(x, 16.f);
+        sf::RectangleShape tab(sf::Vector2f(kTabWidth, kTabHeight));
+        tab.setPosition(x, kTabY);
         tab.setFillColor(isActive ? kAccent : kPanel);
         tab.setOutlineColor(kBorder);
         tab.setOutlineThickness(1.f);
@@ -700,7 +758,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     if (action >= A_SELECT_CLIENT && action < A_SELECT_AGENCY)
     {
         const int index = action - A_SELECT_CLIENT;
-        const std::vector<ClientRow> rows = model.clients();
+        const std::vector<ClientRow> rows = toVector(model.clients());
         if (index >= 0 && index < static_cast<int>(rows.size()))
         {
             ui.cli[0].value = rows[static_cast<std::size_t>(index)].nationalId;
@@ -716,7 +774,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     if (action >= A_SELECT_AGENCY && action < A_SELECT_PACKAGE)
     {
         const int index = action - A_SELECT_AGENCY;
-        const std::vector<AgencyRow> rows = model.agencies();
+        const std::vector<AgencyRow> rows = toVector(model.agencies());
         if (index >= 0 && index < static_cast<int>(rows.size()))
         {
             ui.ag[0].value = rows[static_cast<std::size_t>(index)].id;
@@ -730,7 +788,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     if (action >= A_SELECT_PACKAGE)
     {
         const int index = action - A_SELECT_PACKAGE;
-        const std::vector<PackageRow> rows = model.packages();
+        const std::vector<PackageRow> rows = toVector(model.packages());
         if (index >= 0 && index < static_cast<int>(rows.size()))
         {
             ui.op[0].value = rows[static_cast<std::size_t>(index)].code;
@@ -742,7 +800,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     switch (action)
     {
     case A_REG_GENERATE:
-        ui.reg[0].value = model.generateCode();
+        ui.reg[0].value = model.generateTrackingCode();
         if (ui.reg[0].value.empty())
         {
             ui.regMsg = "ERROR: no hay codigos libres";
@@ -854,7 +912,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
 
     case A_TRACK_GO:
         ui.trackSummary = model.track(ui.tr[0].value);
-        ui.trackRows = model.history(ui.tr[0].value);
+        ui.trackRows = toVector(model.history(ui.tr[0].value));
         break;
 
     case A_RESET:
@@ -1085,6 +1143,19 @@ int main(int argc, char** argv)
                 const float mx = static_cast<float>(event.mouseButton.x);
                 const float my = static_cast<float>(event.mouseButton.y);
 
+                // Pestanas: mismo rectangulo que dibuja drawTabBar.
+                for (int i = 0; i < 7; ++i)
+                {
+                    const float tx = kTabFirstX + static_cast<float>(i) * kTabStep;
+                    if (mx >= tx && mx <= tx + kTabWidth && my >= kTabY &&
+                        my <= kTabY + kTabHeight)
+                    {
+                        ui.screen = kTabScreens[i];
+                        focusField(ui, 0);
+                        break;
+                    }
+                }
+
                 for (const Button& button : buttonsFor(ui.screen))
                 {
                     if (contains(button, mx, my))
@@ -1163,13 +1234,13 @@ int main(int argc, char** argv)
             drawRegister(window, fontPtr, ui);
             break;
         case Screen::Clients:
-            drawClients(window, fontPtr, ui, model.clients());
+            drawClients(window, fontPtr, ui, toVector(model.clients()));
             break;
         case Screen::Agencies:
-            drawAgencies(window, fontPtr, ui, model.agencies(), model.agencyTree());
+            drawAgencies(window, fontPtr, ui, toVector(model.agencies()), model.agencyTree());
             break;
         case Screen::Operate:
-            drawOperate(window, fontPtr, ui, model.packages());
+            drawOperate(window, fontPtr, ui, toVector(model.packages()));
             break;
         case Screen::Track:
             drawTrack(window, fontPtr, ui);

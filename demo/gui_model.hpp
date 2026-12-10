@@ -11,8 +11,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
-#include <vector>
+
+#include <array.hpp>
 
 namespace nodedispatch {
 
@@ -76,14 +78,14 @@ public:
                            const std::string& lastName,
                            const std::string& phone,
                            const std::string& address);
-    std::vector<ClientRow> clients() const;
+    Designar::DynArray<ClientRow> clients() const;
 
     // --- Agencias -----------------------------------------------------------
     std::string addAgency(const std::string& id, const std::string& name,
                           const std::string& parentId);
     // Solo cambia el nombre; la ubicacion se conserva.
     std::string renameAgency(const std::string& id, const std::string& name);
-    std::vector<AgencyRow> agencies() const;
+    Designar::DynArray<AgencyRow> agencies() const;
     // Arbol indentado con nombres (raiz incluida).
     std::string agencyTree() const;
 
@@ -97,10 +99,10 @@ public:
                                 bool isCod,
                                 bool homeDelivery,
                                 int serviceLevel);
-    // Codigo libre del formato ND-AAAAMMDD-NNNNNN.
-    std::string generateCode();
+    // Codigo libre del formato ND-AAAAMMDD-NNNNNN (usa generador del nucleo).
+    std::string generateTrackingCode();
 
-    std::vector<PackageRow> packages() const;
+    Designar::DynArray<PackageRow> packages() const;
 
     // Escaneo fisico en una sede.
     std::string scan(const std::string& trackingCode,
@@ -113,12 +115,12 @@ public:
 
     // Resumen de una linea; "No existe..." si el codigo no esta.
     std::string track(const std::string& trackingCode) const;
-    std::vector<HistoryRow> history(const std::string& trackingCode) const;
+    Designar::DynArray<HistoryRow> history(const std::string& trackingCode) const;
 
     // --- Reportes -----------------------------------------------------------
     std::string revenue() const;
-    std::vector<std::string> statusCounts() const;
-    std::vector<std::string> agencyTotals() const;
+    Designar::DynArray<std::string> statusCounts() const;
+    Designar::DynArray<std::string> agencyTotals() const;
 
     // --- Persistencia -------------------------------------------------------
     bool save() const;
@@ -133,8 +135,7 @@ public:
 private:
     void seed();
 
-    NodeDispatch* app_;  // definido en .cpp para ocultar la fachada
-    std::uint64_t sequence_ = 0;
+    std::unique_ptr<NodeDispatch> app_;  // definido en .cpp para ocultar la fachada
 };
 
 } // namespace nodedispatch
