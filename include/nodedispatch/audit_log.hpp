@@ -6,14 +6,9 @@
 // Historial de eventos de los paquetes sobre Designar::DLList<PackageEvent>
 // (SDD 6.5). Inserción al final O(1); recorrido O(n).
 //
-// El SDD deja abierta la lista por paquete "si se requiere consulta rápida".
-// Aquí no se duplica: se guarda UNA lista global y `history()` filtra por
-// código. Con el volumen de la demo (miles de eventos) filtrar es más barato
-// que mantener dos estructuras sincronizadas, y un índice por paquete es
-// material de los benchmarks de S4.4, no del MVP.
-//
-// El log no valida transiciones ni conoce el estado del paquete: solo registra
-// lo que la fachada decide que ocurrió.
+// Índice secundario por trackingCode para consultas rápidas O(eventos del paquete)
+// en lugar de O(total eventos). El índice guarda punteros a nodos de la DLList
+// global; al hacer clear() se invalida todo junto.
 // -----------------------------------------------------------------------------
 
 #include <cstddef>
@@ -21,6 +16,7 @@
 
 #include <array.hpp>
 #include <list.hpp>
+#include <map.hpp>
 
 #include "nodedispatch/package.hpp"
 #include "nodedispatch/types.hpp"
@@ -52,6 +48,8 @@ public:
 
 private:
     Designar::DLList<PackageEvent> events_;
+    // Índice: trackingCode -> lista de punteros a nodos de events_ (en orden de inserción).
+    Designar::HashMap<std::string, Designar::DynArray<const PackageEvent*>> index_;
 };
 
 } // namespace nodedispatch

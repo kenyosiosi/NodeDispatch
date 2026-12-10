@@ -19,6 +19,8 @@
 #include <openhash.hpp>
 #include <heap.hpp>
 
+#include "nodedispatch/audit_log.hpp"
+
 using namespace std::chrono;
 using Clock = high_resolution_clock;
 
@@ -187,7 +189,7 @@ int main() {
     }
 
     md << "# Benchmarks DeSiGNAR (S4.4)\n\n";
-    md << "Medidas de **insert + search** (RbTree, HashMap) e **insert + top/pop** (DynHeap).\n";
+    md << "Medidas de **insert + search** (RbTree, HashMap), **insert + top/pop** (DynHeap) y **append + history** del dominio (AuditLog).\n";
     md << "Build: **Release -O2** (`cmake -DCMAKE_BUILD_TYPE=Release`), una sola hebra.\n";
     md << "Repeticiones: **" << reps << "**; se reporta la **mediana** en microsegundos (µs).\n";
     md << "Semilla fija: `42`. Máquina: Linux " << arch_name()
@@ -233,6 +235,49 @@ int main() {
         std::cout << "DynHeap n=" << n << " insert=" << hp_ins[i] << "µs extract=" << hp_ext[i] << "µs\n";
     }
     md << "\n";
+
+    // --- AuditLog (dominio) ---
+    // 100 000 eventos repartidos en 20 000 paquetes (5 eventos cada uno). El
+    // append es O(1) y history() ya esta indexado por codigo, asi que mide
+    // eventos del paquete, no el total.
+    md << "## AuditLog (dominio) — append + history por paquete\n\n";
+    md << "| Eventos | append (µs) | history de un paquete (µs) |\n";
+    md << "|---------|-------------|----------------------------|\n";
+
+    const size_t kEvents = 100000;
+    const size_t kPackages = kEvents / 5;
+    std::vector<std::string> codes(kEvents);
+    for (size_t i = 0; i < kEvents; ++i) {
+        codes[i] = "PKG-" + std::to_string(i % kPackages);
+    }
+
+    double audit_append = 0, audit_history = 0;
+    size_t audit_history_total = 0;
+    for (int r = 0; r < reps; ++r) {
+        nodedispatch::AuditLog log;
+        auto t0 = Clock::now();
+        for (size_t i = 0; i < kEvents; ++i) {
+            nodedispatch::PackageEvent event;
+            event.trackingCode = codes[i];
+            event.status = nodedispatch::PackageStatus::IN_TRANSIT;
+            event.at = static_cast<std::int64_t>(i);
+            log.append(event);
+        }
+        auto t1 = Clock::now();
+        for (size_t i = 0; i < kPackages; ++i) {
+            audit_history_total += log.history(codes[i]).size();
+        }
+        auto t2 = Clock::now();
+        audit_append += duration<double, std::micro>(t1 - t0).count();
+        audit_history += duration<double, std::micro>(t2 - t1).count();
+    }
+    audit_append /= reps;
+    audit_history /= reps;
+    md << "| " << kEvents << " | " << std::fixed << std::setprecision(2)
+       << audit_append << " | " << audit_history << " |\n\n";
+    std::cout << "AuditLog events=" << kEvents << " append=" << audit_append
+              << "µs history=" << audit_history << "µs (eventos leidos="
+              << audit_history_total << ")\n";
 
     // --- Metodología ---
     md << "## Metodología\n\n";

@@ -106,12 +106,19 @@ void InventoryIndex::clear()
 {
     // El mapa indexa pero no posee: los arboles son de este objeto y hay que
     // liberarlos uno a uno antes de vaciar el indice.
+    // Primero recogemos los punteros para evitar problemas si index_.clear() lanza.
+    Designar::DynArray<Tree*> trees;
     for (auto it = index_.begin(); it != index_.end(); ++it)
     {
-        delete Designar::value(*it);
+        trees.append(Designar::value(*it));
     }
 
     index_.clear();
+
+    for (std::size_t i = 0; i < trees.size(); ++i)
+    {
+        delete trees[i];
+    }
 }
 
 InventoryIndex::Tree* InventoryIndex::findTree(

@@ -19,6 +19,7 @@
 
 #include "nodedispatch/agency.hpp"
 #include "nodedispatch/client.hpp"
+#include "nodedispatch/enum_names.hpp"
 #include "nodedispatch/package.hpp"
 #include "nodedispatch/types.hpp"
 
@@ -209,6 +210,68 @@ TEST_CASE("los structs del dominio mantienen el tamano documentado (S1.4)")
     // El peso es la unica magnitud en punto flotante del dominio (no es dinero).
     static_assert(std::is_same<decltype(Package::weightKg), double>::value,
                   "Package::weightKg debe ser double (SDD 4.2)");
+}
+
+TEST_CASE("nameOf y parseX son inversos en todos los enums (S4.13)")
+{
+    // Ida y vuelta: agregar un valor sin su parseo (o al reves) falla aqui.
+    const PackageStatus statuses[] = {
+        PackageStatus::REGISTERED, PackageStatus::IN_TRANSIT, PackageStatus::AT_LOCAL_AGENCY,
+        PackageStatus::OUT_FOR_DELIVERY, PackageStatus::DELIVERED, PackageStatus::RETURNED};
+    for (const PackageStatus value : statuses)
+    {
+        PackageStatus out{};
+        REQUIRE(parsePackageStatus(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    const PaymentStatus payments[] = {PaymentStatus::PENDING, PaymentStatus::PAID,
+                                      PaymentStatus::FAILED};
+    for (const PaymentStatus value : payments)
+    {
+        PaymentStatus out{};
+        REQUIRE(parsePaymentStatus(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    const DeliveryMethod methods[] = {DeliveryMethod::AGENCY_PICKUP,
+                                      DeliveryMethod::HOME_DELIVERY};
+    for (const DeliveryMethod value : methods)
+    {
+        DeliveryMethod out{};
+        REQUIRE(parseDeliveryMethod(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    const ServiceLevel levels[] = {ServiceLevel::EXPRESS_24H, ServiceLevel::PRIORITY,
+                                   ServiceLevel::STANDARD};
+    for (const ServiceLevel value : levels)
+    {
+        ServiceLevel out{};
+        REQUIRE(parseServiceLevel(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    const PaymentType types[] = {PaymentType::PREPAID, PaymentType::CASH_ON_DELIVERY};
+    for (const PaymentType value : types)
+    {
+        PaymentType out{};
+        REQUIRE(parsePaymentType(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    const ReturnReason reasons[] = {ReturnReason::NONE, ReturnReason::PAYMENT_FAILED,
+                                    ReturnReason::RECIPIENT_ABSENT, ReturnReason::CANCELLED};
+    for (const ReturnReason value : reasons)
+    {
+        ReturnReason out{};
+        REQUIRE(parseReturnReason(nameOf(value), out));
+        CHECK(out == value);
+    }
+
+    // Un texto desconocido no puede pasar por un valor valido.
+    PaymentType type{};
+    CHECK_FALSE(parsePaymentType("NO_EXISTE", type));
 }
 
 } // TEST_SUITE

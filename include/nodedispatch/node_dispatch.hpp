@@ -141,6 +141,9 @@ public:
     Designar::DynArray<Package> packagesAtAgency(const std::string& agencyId) const;
     Designar::DynArray<Package> packagesByStatus(PackageStatus status) const;
 
+    // Todos los paquetes en una sola pasada (para reportes eficientes).
+    Designar::DynArray<Package> allPackages() const;
+
     // Suma de los importes cobrados, en centavos.
     std::int64_t totalRevenueCents() const;
 
@@ -149,6 +152,9 @@ public:
     // reconstruirlo. Una linea corrupta devuelve false sin abortar.
     bool save(const std::string& path) const;
     bool load(const std::string& path);
+
+    // Genera un codigo de rastreo unico (usa el generador del nucleo).
+    std::string generateTrackingCode();
 
 private:
     GeographicHierarchy agencies_;

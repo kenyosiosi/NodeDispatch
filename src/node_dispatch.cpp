@@ -208,56 +208,7 @@ std::string unescapeFromSnapshot(const std::string& text)
     return out;
 }
 
-// Helpers para parsear enums desde string (inverso de nameOf).
-bool parsePaymentType(const std::string& s, PaymentType& out)
-{
-    if (s == "PREPAID") { out = PaymentType::PREPAID; return true; }
-    if (s == "CASH_ON_DELIVERY") { out = PaymentType::CASH_ON_DELIVERY; return true; }
-    return false;
-}
-
-bool parsePaymentStatus(const std::string& s, PaymentStatus& out)
-{
-    if (s == "PENDING") { out = PaymentStatus::PENDING; return true; }
-    if (s == "PAID") { out = PaymentStatus::PAID; return true; }
-    if (s == "FAILED") { out = PaymentStatus::FAILED; return true; }
-    return false;
-}
-
-bool parseDeliveryMethod(const std::string& s, DeliveryMethod& out)
-{
-    if (s == "AGENCY_PICKUP") { out = DeliveryMethod::AGENCY_PICKUP; return true; }
-    if (s == "HOME_DELIVERY") { out = DeliveryMethod::HOME_DELIVERY; return true; }
-    return false;
-}
-
-bool parseServiceLevel(const std::string& s, ServiceLevel& out)
-{
-    if (s == "EXPRESS_24H") { out = ServiceLevel::EXPRESS_24H; return true; }
-    if (s == "PRIORITY") { out = ServiceLevel::PRIORITY; return true; }
-    if (s == "STANDARD") { out = ServiceLevel::STANDARD; return true; }
-    return false;
-}
-
-bool parsePackageStatus(const std::string& s, PackageStatus& out)
-{
-    if (s == "REGISTERED") { out = PackageStatus::REGISTERED; return true; }
-    if (s == "IN_TRANSIT") { out = PackageStatus::IN_TRANSIT; return true; }
-    if (s == "AT_LOCAL_AGENCY") { out = PackageStatus::AT_LOCAL_AGENCY; return true; }
-    if (s == "OUT_FOR_DELIVERY") { out = PackageStatus::OUT_FOR_DELIVERY; return true; }
-    if (s == "DELIVERED") { out = PackageStatus::DELIVERED; return true; }
-    if (s == "RETURNED") { out = PackageStatus::RETURNED; return true; }
-    return false;
-}
-
-bool parseReturnReason(const std::string& s, ReturnReason& out)
-{
-    if (s == "NONE") { out = ReturnReason::NONE; return true; }
-    if (s == "PAYMENT_FAILED") { out = ReturnReason::PAYMENT_FAILED; return true; }
-    if (s == "RECIPIENT_ABSENT") { out = ReturnReason::RECIPIENT_ABSENT; return true; }
-    if (s == "CANCELLED") { out = ReturnReason::CANCELLED; return true; }
-    return false;
-}
+// Los parseos nombre -> valor viven en enum_names.hpp (una sola tabla).
 
 bool parseInt64(const std::string& text, std::int64_t& out)
 {
@@ -403,16 +354,14 @@ bool NodeDispatch::registerPackage(const Package& pkg)
 
     // Codigo vacio: se genera uno con el formato ND-AAAAMMDD-NNNNNN (N2). Tras
     // load() el generador no conoce los codigos ya usados, asi que se saltan
-    // los que existan en el engine.
+    // los que existan en el engine. La generacion vive en un solo sitio.
     if (package.trackingCode.empty())
     {
-        do
+        package.trackingCode = generateTrackingCode();
+        if (package.trackingCode.empty())
         {
-            if (codes_.next(nowSeconds(), package.trackingCode) != OperationResult::OK)
-            {
-                return false;
-            }
-        } while (packages_.contains(package.trackingCode));
+            return false;
+        }
     }
 
     // Regla del SDD 5.2: el tipo de pago fija el estado inicial del cobro.
@@ -545,6 +494,10 @@ bool NodeDispatch::scanPackage(const std::string& trackingCode,
             return false;
         }
 
+        // Si el paquete estaba en el inventario de la sede de salida, deja de
+        // estar fisicamente ahi al primer escaneo.
+        inventory_.remove(agencyId, trackingCode);
+
         logEvent(audit_, trackingCode, PackageStatus::IN_TRANSIT, agencyId,
                  "Salio de la sede");
         return true;
@@ -669,6 +622,11 @@ Designar::DynArray<Package> NodeDispatch::packagesByStatus(PackageStatus status)
     return packages_.byStatus(status);
 }
 
+Designar::DynArray<Package> NodeDispatch::allPackages() const
+{
+    return packages_.all();
+}
+
 std::int64_t NodeDispatch::totalRevenueCents() const
 {
     std::int64_t total = 0;
@@ -750,19 +708,14 @@ bool NodeDispatch::save(const std::string& path) const
     out << "ND1\n";
 
     // Agencias: raiz primero y luego por niveles, para que cada padre exista
-    // antes que sus hijos al cargar.
+    // antes que sus hijos al cargar. levelOrder ya incluye la raiz al frente.
     const std::optional<Agency> root = agencies_.root();
     if (root.has_value())
     {
-        writeAgency(out, *root);
-
-        const Designar::DynArray<Agency> rest = agencies_.levelOrder(root->id);
-        for (std::size_t i = 0; i < rest.size(); ++i)
+        const Designar::DynArray<Agency> tree = agencies_.levelOrder(root->id);
+        for (std::size_t i = 0; i < tree.size(); ++i)
         {
-            if (rest[i].id != root->id)
-            {
-                writeAgency(out, rest[i]);
-            }
+            writeAgency(out, tree[i]);
         }
     }
 
@@ -1074,6 +1027,24 @@ bool NodeDispatch::load(const std::string& path)
     }
 
     return true;
+}
+
+std::string NodeDispatch::generateTrackingCode()
+{
+    std::string code;
+    if (codes_.next(nowSeconds(), code) != OperationResult::OK)
+    {
+        return std::string();
+    }
+    // Si por alguna razon el codigo ya existe (carga de snapshot), saltarlo.
+    while (packages_.contains(code))
+    {
+        if (codes_.next(nowSeconds(), code) != OperationResult::OK)
+        {
+            return std::string();
+        }
+    }
+    return code;
 }
 
 } // namespace nodedispatch

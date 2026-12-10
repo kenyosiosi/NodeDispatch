@@ -12,6 +12,7 @@
 #include <ctime>
 #include <iomanip>
 #include <locale>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -89,12 +90,14 @@ const char* levelName(ServiceLevel level) noexcept
 }
 
 // Centavos -> "1.500,00". Sin punto flotante: es dinero.
+// El valor absoluto evita el desbordamiento de INT64_MIN: -(INT64_MIN) no cabe
+// en int64_t, pero -(INT64_MIN + 1) si, y se le suma el 1 restante.
 std::string money(std::int64_t cents)
 {
     const bool negative = cents < 0;
-    std::uint64_t absolute = negative
-                                 ? static_cast<std::uint64_t>(-(cents + 1)) + 1
-                                 : static_cast<std::uint64_t>(cents);
+    const std::uint64_t absolute =
+        negative ? static_cast<std::uint64_t>(-(cents + 1)) + 1
+                 : static_cast<std::uint64_t>(cents);
 
     const std::uint64_t whole = absolute / 100;
     const std::uint64_t decimals = absolute % 100;
@@ -140,13 +143,13 @@ std::string timestamp(std::int64_t seconds)
     return buffer;
 }
 
-std::string weightText(double kg)
+std::string weightText(double weightKg)
 {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out.setf(std::ios::fixed);
     out.precision(1);
-    out << kg;
+    out << weightKg;
     return out.str();
 }
 
@@ -170,15 +173,12 @@ Client makeClient(const std::string& nationalId, const std::string& first,
 
 } // namespace
 
-GuiModel::GuiModel() : app_(new NodeDispatch())
+GuiModel::GuiModel() : app_(std::make_unique<NodeDispatch>())
 {
     seed();
 }
 
-GuiModel::~GuiModel()
-{
-    delete app_;
-}
+GuiModel::~GuiModel() = default;
 
 // --- Semilla ----------------------------------------------------------------
 
@@ -286,9 +286,9 @@ std::string GuiModel::editClient(const std::string& nationalId,
     return "OK: cliente " + nationalId + " actualizado";
 }
 
-std::vector<ClientRow> GuiModel::clients() const
+Designar::DynArray<ClientRow> GuiModel::clients() const
 {
-    std::vector<ClientRow> rows;
+    Designar::DynArray<ClientRow> rows;
     const Designar::DynArray<Client> all = app_->listClients();
 
     for (std::size_t i = 0; i < all.size(); ++i)
@@ -299,7 +299,7 @@ std::vector<ClientRow> GuiModel::clients() const
         row.lastName = all[i].lastName;
         row.phone = all[i].phone;
         row.address = all[i].address.exactAddress;
-        rows.push_back(row);
+        rows.append(row);
     }
 
     std::sort(rows.begin(), rows.end(),
@@ -358,9 +358,9 @@ std::string GuiModel::renameAgency(const std::string& id,
     return "OK: agencia " + id + " ahora se llama " + name;
 }
 
-std::vector<AgencyRow> GuiModel::agencies() const
+Designar::DynArray<AgencyRow> GuiModel::agencies() const
 {
-    std::vector<AgencyRow> rows;
+    Designar::DynArray<AgencyRow> rows;
     const Designar::DynArray<Agency> all = app_->listAgencies();
 
     for (std::size_t i = 0; i < all.size(); ++i)
@@ -369,7 +369,7 @@ std::vector<AgencyRow> GuiModel::agencies() const
         row.id = all[i].id;
         row.name = all[i].name;
         row.parentId = all[i].parentId;
-        rows.push_back(row);
+        rows.append(row);
     }
 
     return rows;
@@ -380,12 +380,21 @@ std::string GuiModel::agencyTree() const
     const Designar::DynArray<Agency> all = app_->listAgencies();
     std::ostringstream out;
 
+    // Cache de profundidades: una sola pasada O(N) en lugar de O(N * depth).
+    Designar::HashMap<std::string, std::size_t> depthCache;
     for (std::size_t i = 0; i < all.size(); ++i)
     {
+        const Agency& agency = all[i];
         std::size_t depth = 0;
-        std::string parent = all[i].parentId;
+        std::string parent = agency.parentId;
         while (!parent.empty())
         {
+            auto* it = depthCache.search(parent);
+            if (it != nullptr)
+            {
+                depth += *it + 1; // +1 por el salto al padre
+                break;
+            }
             ++depth;
             const std::optional<Agency> up = app_->findAgency(parent);
             if (!up.has_value())
@@ -394,7 +403,17 @@ std::string GuiModel::agencyTree() const
             }
             parent = up->parentId;
         }
+        depthCache.insert(agency.id, depth);
+    }
 
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        std::size_t depth = 0;
+        auto* it = depthCache.search(all[i].id);
+        if (it != nullptr)
+        {
+            depth = *it;
+        }
         out << std::string(depth * 2, ' ') << all[i].name << '\n';
     }
 
@@ -403,29 +422,9 @@ std::string GuiModel::agencyTree() const
 
 // --- Paquetes ---------------------------------------------------------------
 
-std::string GuiModel::generateCode()
+std::string GuiModel::generateTrackingCode()
 {
-    std::time_t now = std::time(nullptr);
-    std::tm local{};
-    toLocalTime(now, local);
-
-    char day[16];
-    std::strftime(day, sizeof day, "%Y%m%d", &local);
-
-    for (int attempt = 0; attempt < 1000; ++attempt)
-    {
-        std::ostringstream out;
-        out << "ND-" << day << '-' << std::setw(6) << std::setfill('0')
-            << (sequence_ + 1);
-        ++sequence_;
-
-        if (!app_->trackPackage(out.str()).has_value())
-        {
-            return out.str();
-        }
-    }
-
-    return ""; // sin codigo libre: la GUI lo reporta
+    return app_->generateTrackingCode();
 }
 
 std::string GuiModel::registerPackage(const std::string& trackingCode,
@@ -488,14 +487,14 @@ std::string GuiModel::registerPackage(const std::string& trackingCode,
     return "OK: " + trackingCode + " registrado";
 }
 
-std::vector<PackageRow> GuiModel::packages() const
+Designar::DynArray<PackageRow> GuiModel::packages() const
 {
     const PackageStatus statuses[6] = {
         PackageStatus::REGISTERED,        PackageStatus::IN_TRANSIT,
         PackageStatus::AT_LOCAL_AGENCY,   PackageStatus::OUT_FOR_DELIVERY,
         PackageStatus::DELIVERED,         PackageStatus::RETURNED};
 
-    std::vector<PackageRow> rows;
+    Designar::DynArray<PackageRow> rows;
 
     for (const PackageStatus status : statuses)
     {
@@ -508,7 +507,7 @@ std::vector<PackageRow> GuiModel::packages() const
             row.payment = paymentName(group[i].paymentStatus);
             row.agency = group[i].targetAgencyId;
             row.total = money(totalCents(group[i]));
-            rows.push_back(row);
+            rows.append(row);
         }
     }
 
@@ -648,9 +647,9 @@ std::string GuiModel::track(const std::string& trackingCode) const
     return out.str();
 }
 
-std::vector<HistoryRow> GuiModel::history(const std::string& trackingCode) const
+Designar::DynArray<HistoryRow> GuiModel::history(const std::string& trackingCode) const
 {
-    std::vector<HistoryRow> rows;
+    Designar::DynArray<HistoryRow> rows;
     const Designar::DynArray<PackageEvent> events =
         app_->packageHistory(trackingCode);
 
@@ -661,7 +660,7 @@ std::vector<HistoryRow> GuiModel::history(const std::string& trackingCode) const
         row.status = statusName(events[i].status);
         row.agency = events[i].agencyId.empty() ? "-" : events[i].agencyId;
         row.note = events[i].note;
-        rows.push_back(row);
+        rows.append(row);
     }
 
     return rows;
@@ -674,36 +673,36 @@ std::string GuiModel::revenue() const
     return money(app_->totalRevenueCents());
 }
 
-std::vector<std::string> GuiModel::statusCounts() const
+Designar::DynArray<std::string> GuiModel::statusCounts() const
 {
     const PackageStatus statuses[6] = {
         PackageStatus::REGISTERED,        PackageStatus::IN_TRANSIT,
         PackageStatus::AT_LOCAL_AGENCY,   PackageStatus::OUT_FOR_DELIVERY,
         PackageStatus::DELIVERED,         PackageStatus::RETURNED};
 
-    std::vector<std::string> rows;
+    Designar::DynArray<std::string> rows;
     for (const PackageStatus status : statuses)
     {
         const Designar::DynArray<Package> group = app_->packagesByStatus(status);
-        rows.push_back(std::string(statusName(status)) + ": " +
-                       std::to_string(group.size()));
+        rows.append(std::string(statusName(status)) + ": " +
+                    std::to_string(group.size()));
     }
     return rows;
 }
 
-std::vector<std::string> GuiModel::agencyTotals() const
+Designar::DynArray<std::string> GuiModel::agencyTotals() const
 {
     const Reports reports(*app_);
     const Designar::DynArray<AgencyTotals> totals = reports.byAgency();
 
-    std::vector<std::string> rows;
+    Designar::DynArray<std::string> rows;
     for (std::size_t i = 0; i < totals.size(); ++i)
     {
         std::ostringstream out;
         out << totals[i].agencyId << " · " << totals[i].packages
             << " paquetes · " << totals[i].delivered << " entregados · "
             << money(totals[i].revenueCents);
-        rows.push_back(out.str());
+        rows.append(out.str());
     }
     return rows;
 }
@@ -722,9 +721,7 @@ bool GuiModel::load()
 
 void GuiModel::resetDemo()
 {
-    delete app_;
-    app_ = new NodeDispatch();
-    sequence_ = 0;
+    app_ = std::make_unique<NodeDispatch>();
     seed();
 }
 

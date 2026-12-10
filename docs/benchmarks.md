@@ -1,6 +1,6 @@
 # Benchmarks DeSiGNAR (S4.4)
 
-Medidas de **insert + search** (RbTree, HashMap) e **insert + top/pop** (DynHeap).
+Medidas de **insert + search** (RbTree, HashMap), **insert + top/pop** (DynHeap) y **append + history** del dominio (AuditLog).
 Build: **Release -O2** (`cmake -DCMAKE_BUILD_TYPE=Release`), una sola hebra.
 Repeticiones: **11**; se reporta la **mediana** en microsegundos (µs).
 Semilla fija: `42`. Máquina: Linux x86_64 / GCC 15.2.0.
@@ -9,25 +9,31 @@ Semilla fija: `42`. Máquina: Linux x86_64 / GCC 15.2.0.
 
 | Estructura | n | insert (µs) | search (µs) |
 |------------|---|-------------|-------------|
-| RbTree         |    100 |         7.50 |         1.30 |
-| RbTree         |   1000 |       132.60 |        50.30 |
-| RbTree         |  10000 |      1982.90 |      1060.20 |
+| RbTree         |    100 |         7.00 |         1.40 |
+| RbTree         |   1000 |       133.70 |        49.20 |
+| RbTree         |  10000 |      2158.10 |      1119.30 |
 
 ## HashMap (Designar::OpenAddressingHashTable<int>) — insert + search
 
 | Estructura | n | insert (µs) | search (µs) |
 |------------|---|-------------|-------------|
-| OpenAddrHash   |    100 |         3.00 |         1.00 |
-| OpenAddrHash   |   1000 |        31.10 |        12.40 |
-| OpenAddrHash   |  10000 |       318.10 |       142.80 |
+| OpenAddrHash   |    100 |         2.80 |         0.90 |
+| OpenAddrHash   |   1000 |        30.00 |        11.80 |
+| OpenAddrHash   |  10000 |       377.40 |       151.40 |
 
 ## DynHeap (Designar::DynHeap<int>) — insert + top/pop
 
 | Estructura | n | insert (µs) | extract (µs) |
 |------------|---|-------------|----------------|
 | DynHeap        |    100 |         0.60 |         1.40 |
-| DynHeap        |   1000 |        10.60 |        52.50 |
-| DynHeap        |  10000 |       155.50 |       801.00 |
+| DynHeap        |   1000 |        10.60 |        55.40 |
+| DynHeap        |  10000 |       154.50 |       839.20 |
+
+## AuditLog (dominio) — append + history por paquete
+
+| Eventos | append (µs) | history de un paquete (µs) |
+|---------|-------------|----------------------------|
+| 100000 | 38152.00 | 10522.61 |
 
 ## Metodología
 
@@ -43,9 +49,9 @@ Semilla fija: `42`. Máquina: Linux x86_64 / GCC 15.2.0.
 
 | n | RbTree insert+search | OpenAddrHash insert+search | DynHeap insert+extract |
 |---|---------------------|----------------------------|------------------------|
-| 100 | 8.80 | 4.00 | 2.00 |
-| 1000 | 182.90 | 43.50 | 63.10 |
-| 10000 | 3043.10 | 460.90 | 956.50 |
+| 100 | 8.40 | 3.70 | 2.00 |
+| 1000 | 182.90 | 41.80 | 66.00 |
+| 10000 | 3277.40 | 528.80 | 993.70 |
 
 ---
 *Generado automáticamente por `benchmarks/benchmarks.cpp` (S4.4).*

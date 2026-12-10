@@ -561,6 +561,7 @@ public:
 
     // --- Paquetes ---
     bool registerPackage(const Package& pkg);
+    std::string generateTrackingCode();
     std::optional<Package> trackPackage(const std::string& trackingCode) const;
     bool updatePaymentStatus(const std::string& trackingCode, PaymentStatus status);
     bool updatePackageStatus(const std::string& trackingCode, PackageStatus status);
@@ -574,6 +575,7 @@ public:
     // --- Consultas y reportes ---
     DynArray<Package> packagesAtAgency(const std::string& agencyId) const;
     DynArray<Package> packagesByStatus(PackageStatus status) const;
+    DynArray<Package> allPackages() const;
     std::int64_t totalRevenueCents() const;
 
     // --- Persistencia ---
@@ -610,9 +612,12 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
   para eso se registra otro cliente y se deja de usar el anterior.
 - `renameAgency`: actualiza nombre y ubicación. No cambia `id` ni `parentId`: la
   jerarquía sigue siendo de solo inserción.
-- `scanPackage`: escaneo físico en una sede. `REGISTERED` pasa a `IN_TRANSIT`;
-  `IN_TRANSIT` pasa a `AT_LOCAL_AGENCY` si la sede es la destino y, si no, solo
-  deja un evento de paso. Cualquier otro estado devuelve `false`.
+- `scanPackage`: escaneo físico en una sede. `REGISTERED` pasa a `IN_TRANSIT` y
+  sale del inventario de la sede de salida; `IN_TRANSIT` pasa a
+  `AT_LOCAL_AGENCY` si la sede es la destino y entra en su inventario y cola, y
+  si no, solo deja un evento de paso. Cualquier otro estado devuelve `false`.
+- `generateTrackingCode`: devuelve el siguiente código `ND-AAAAMMDD-NNNNNN`
+  libre; `registerPackage` lo usa cuando el paquete llega sin código.
 - `packageHistory`: copia de los eventos del paquete con la sede de cada uno.
 - `updatePackageStatus`: valida la transición según la tabla 5.1 y la regla 5.2.
   Las transiciones nombradas (`OUT_FOR_DELIVERY`, `DELIVERED`, `RETURNED`) se

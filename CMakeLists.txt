@@ -242,7 +242,9 @@ endif()
 # Se compila siempre; se ejecuta manualmente con build Release.
 # -----------------------------------------------------------------------------
 add_executable(nodedispatch_benchmarks benchmarks/benchmarks.cpp)
-target_link_libraries(nodedispatch_benchmarks PRIVATE Designar::Designar)
+# Incluye nodedispatch_core para medir tambien operaciones del dominio
+# (AuditLog::history), no solo las estructuras de DeSiGNAR.
+target_link_libraries(nodedispatch_benchmarks PRIVATE nodedispatch_core)
 target_compile_features(nodedispatch_benchmarks PRIVATE cxx_std_17)
 # Solo en Release: en Debug MSVC usa /RTC1, que es incompatible con /O2.
 # Los benchmarks se reportan con build Release; el resto de configuraciones
