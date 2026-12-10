@@ -8,6 +8,8 @@
 
 #include "nodedispatch/node_dispatch.hpp"
 
+#include <cmath>
+
 #include <algorithm>
 #include <cstddef>
 #include <ctime>
@@ -310,8 +312,9 @@ bool NodeDispatch::registerPackage(const Package& pkg)
         return false;
     }
 
-    // Rechaza NaN, infinito y peso no positivo.
-    if (!(package.weightKg > 0.0))
+    // Rechaza NaN, infinito y peso no positivo. `!(w > 0)` dejaba pasar +inf
+    // porque la comparacion era verdadera; isfinite lo corta explicitamente.
+    if (!std::isfinite(package.weightKg) || package.weightKg <= 0.0)
     {
         return false;
     }
@@ -917,7 +920,7 @@ bool NodeDispatch::load(const std::string& path)
                 weightStream.imbue(std::locale::classic());
                 weightStream >> package.weightKg;
                 if (weightStream.fail() || weightStream.peek() != std::char_traits<char>::eof() ||
-                    !(package.weightKg > 0.0))
+                    !std::isfinite(package.weightKg) || package.weightKg <= 0.0)
                 {
                     return false;
                 }

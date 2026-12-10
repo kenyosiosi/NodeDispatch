@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -376,4 +377,70 @@ TEST_CASE("round-trip: barra invertida y comillas en un campo (S4.2)")
 
     removeFile(kFileA);
     removeFile(kFileB);
+}
+
+// --- issue #71: peso no finito ------------------------------------------------
+
+TEST_CASE("registrar con peso no finito se rechaza (issue #71)")
+{
+    NodeDispatch app;
+    Agency agencia;
+    agencia.id = "AG-INF";
+    agencia.name = "Inf";
+    REQUIRE(app.addAgency(agencia, ""));
+
+    Client cliente;
+    cliente.nationalId = "V-INF-1";
+    cliente.firstName = "Ana";
+    REQUIRE(app.registerClient(cliente));
+    cliente.nationalId = "V-INF-2";
+    cliente.firstName = "Luis";
+    REQUIRE(app.registerClient(cliente));
+
+    const double valores[] = {std::numeric_limits<double>::infinity(),
+                              -std::numeric_limits<double>::infinity(),
+                              std::numeric_limits<double>::quiet_NaN()};
+
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        Package paquete;
+        paquete.trackingCode = "ND-INF-" + std::to_string(i);
+        paquete.senderId = "V-INF-1";
+        paquete.receiverId = "V-INF-2";
+        paquete.targetAgencyId = "AG-INF";
+        paquete.weightKg = valores[i];
+        paquete.baseCents = 1000;
+
+        CHECK_FALSE(app.registerPackage(paquete));
+        CHECK_FALSE(app.trackPackage(paquete.trackingCode).has_value());
+    }
+}
+
+TEST_CASE("load rechaza un snapshot con peso infinito y no toca el estado (issue #71)")
+{
+    const std::string path = "nodedispatch_snapshot_peso_inf.nd1";
+
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "ND1\n";
+        out << "AGENCY|\"AG-INF\"|\"Inf\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-1\"|\"Ana\"|\"Perez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "CLIENT|\"V-2\"|\"Luis\"|\"Perez\"|\"\"|\"\"|\"\"|\"\"|\"\"\n";
+        out << "PACKAGE|\"ND-INF\"|\"V-1\"|\"V-2\"|\"AG-INF\"|inf|1000|0|"
+               "PREPAID|PAID|AGENCY_PICKUP|STANDARD|REGISTERED|NONE|100|100\n";
+    }
+
+    NodeDispatch app;
+    Agency previa;
+    previa.id = "AG-PREVIA";
+    previa.name = "Previa";
+    REQUIRE(app.addAgency(previa, ""));
+
+    CHECK_FALSE(app.load(path));
+
+    // El estado anterior queda intacto: ni se vacia ni queda a medias.
+    CHECK(app.findAgency("AG-PREVIA").has_value());
+    CHECK_FALSE(app.findAgency("AG-INF").has_value());
+
+    std::remove(path.c_str());
 }
