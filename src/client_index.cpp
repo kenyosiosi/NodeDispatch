@@ -56,6 +56,8 @@ OperationResult ClientIndex::update(const Client& client)
         return OperationResult::NOT_FOUND;
     }
 
+    // Reemplazo completo del cliente (misma clave). No hay actualizacion
+    // parcial en el contrato: el llamador hace find(), modifica y reenvia.
     *found = client; // misma clave: no hay rehashing ni hueco
     return OperationResult::OK;
 }

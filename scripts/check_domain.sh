@@ -23,8 +23,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Archivos de codigo del nucleo, ordenados para que la salida sea estable.
+# El modelo de presentacion (demo/gui_model.*) tambien se revisa: su API publica
+# es la que consumen los tests y no puede volver a meter STL. El resto de demo/
+# (sfml_demo.cpp) es la capa de dibujo y queda exento.
 core_files() {
-    find include src -type f \( -name '*.hpp' -o -name '*.cpp' \) 2>/dev/null | sort
+    {
+        find include src -type f \( -name '*.hpp' -o -name '*.cpp' \) 2>/dev/null
+        printf '%s\n' demo/gui_model.hpp demo/gui_model.cpp
+    } | sort
 }
 
 # Imprime "archivo:linea:contenido" de las lineas que casan el patron, quitando

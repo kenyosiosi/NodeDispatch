@@ -73,15 +73,15 @@ TEST_CASE("gui_model edita un cliente sin tocar la cedula (S4.1)")
                            "Calle Nueva")
               .find("OK") != std::string::npos);
 
-    const std::vector<nodedispatch::ClientRow> rows = model.clients();
+    const Designar::DynArray<nodedispatch::ClientRow> rows = model.clients();
     bool found = false;
-    for (const auto& row : rows)
+    for (std::size_t i = 0; i < rows.size(); ++i)
     {
-        if (row.nationalId == "V-1")
+        if (rows[i].nationalId == "V-1")
         {
             found = true;
-            CHECK(row.firstName == "Ana Maria");
-            CHECK(row.phone == "0412-1111111");
+            CHECK(rows[i].firstName == "Ana Maria");
+            CHECK(rows[i].phone == "0412-1111111");
         }
     }
     CHECK(found);
@@ -104,13 +104,14 @@ TEST_CASE("gui_model crea y renombra agencias sin mover el arbol (S4.1)")
           std::string::npos);
 
     bool found = false;
-    for (const auto& row : model.agencies())
+    const Designar::DynArray<nodedispatch::AgencyRow> agencies = model.agencies();
+    for (std::size_t i = 0; i < agencies.size(); ++i)
     {
-        if (row.id == "AG-NUEVA")
+        if (agencies[i].id == "AG-NUEVA")
         {
             found = true;
-            CHECK(row.name == "Sede Renombrada");
-            CHECK(row.parentId == "AG-CCS");
+            CHECK(agencies[i].name == "Sede Renombrada");
+            CHECK(agencies[i].parentId == "AG-CCS");
         }
     }
     CHECK(found);
@@ -130,7 +131,7 @@ TEST_CASE("gui_model escaneo y linea de tiempo (S4.1)")
     CHECK(model.scan("ND-TEST-007", "AG-CCS-CH").find("ERROR") !=
           std::string::npos);
 
-    const std::vector<nodedispatch::HistoryRow> history =
+    const Designar::DynArray<nodedispatch::HistoryRow> history =
         model.history("ND-TEST-007");
     REQUIRE(history.size() == 3);
     CHECK(history[1].agency == "AG-CCS");
@@ -161,11 +162,11 @@ TEST_CASE("gui_model despacho respeta prioridad y la regla COD (S4.1)")
 TEST_CASE("gui_model genera codigos libres (S4.1)")
 {
     GuiModel model;
-    const std::string code = model.generateCode();
+    const std::string code = model.generateTrackingCode();
     CHECK(code.rfind("ND-", 0) == 0);
     CHECK(model.track(code).find("No existe") != std::string::npos);
 
-    const std::string other = model.generateCode();
+    const std::string other = model.generateTrackingCode();
     CHECK(other != code);
 }
 
@@ -176,16 +177,18 @@ TEST_CASE("gui_model reportes cuadran (S4.1)")
     CHECK(model.revenue() == "15,00");
 
     std::string states;
-    for (const std::string& row : model.statusCounts())
+    const Designar::DynArray<std::string> counts = model.statusCounts();
+    for (std::size_t i = 0; i < counts.size(); ++i)
     {
-        states += row + " ";
+        states += counts[i] + " ";
     }
     CHECK(states.find("En agencia: 2") != std::string::npos);
 
     std::string agencies;
-    for (const std::string& row : model.agencyTotals())
+    const Designar::DynArray<std::string> totals = model.agencyTotals();
+    for (std::size_t i = 0; i < totals.size(); ++i)
     {
-        agencies += row + " ";
+        agencies += totals[i] + " ";
     }
     CHECK(agencies.find("AG-CCS-CH") != std::string::npos);
     CHECK(agencies.find("2 paquetes") != std::string::npos);
@@ -208,5 +211,5 @@ TEST_CASE("gui_model rastrear un codigo desconocido no lanza (S4.1)")
 {
     GuiModel model;
     CHECK(model.track("ND-NO-EXISTE").find("No existe") != std::string::npos);
-    CHECK(model.history("ND-NO-EXISTE").empty());
+    CHECK(model.history("ND-NO-EXISTE").size() == 0);
 }
