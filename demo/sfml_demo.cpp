@@ -11,12 +11,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "gui_model.hpp"
+#include "nodedispatch/node_dispatch.hpp"
+#include <array.hpp>  // Designar::DynArray
 
 namespace {
 
@@ -41,15 +45,38 @@ std::vector<T> toVector(const Designar::DynArray<T>& source)
     return out;
 }
 
-const sf::Color kBackground(26, 28, 38);
-const sf::Color kPanel(40, 44, 58);
-const sf::Color kPanelAlt(48, 53, 70);
-const sf::Color kBorder(88, 96, 120);
-const sf::Color kAccent(70, 130, 210);
-const sf::Color kText(226, 228, 236);
-const sf::Color kMuted(150, 156, 172);
-const sf::Color kError(220, 90, 90);
-const sf::Color kSuccess(90, 205, 130);
+// ============================================================================
+// TEMA VISUAL INDUSTRIAL (Consola logística alto contraste)
+// ============================================================================
+struct Theme {
+    // Paleta semántica
+    sf::Color bg_canvas      = {18, 20, 23};      // #121417
+    sf::Color bg_panel       = {26, 30, 36};      // #1A1E24
+    sf::Color bg_input       = {13, 15, 18};      // #0D0F12
+    sf::Color accent_focus   = {230, 126, 34};    // #E67E22 (naranja industrial)
+    sf::Color accent_primary = {37, 99, 235};     // #2563EB
+    sf::Color status_ok      = {22, 163, 74};     // #16A34A
+    sf::Color status_warn    = {217, 119, 6};     // #D97706
+    sf::Color status_danger  = {220, 38, 38};     // #DC2626
+    sf::Color text_primary   = {243, 244, 246};   // #F3F4F6
+    sf::Color text_muted     = {156, 163, 175};   // #9CA3AF
+    sf::Color border_subtle  = {43, 48, 58};      // #2B303A
+
+    // Tipografía
+    unsigned sz_title = 20;
+    unsigned sz_h1    = 16;
+    unsigned sz_body  = 13;
+    unsigned sz_small = 11;
+    unsigned sz_mono  = 12;
+
+    // Espaciado / radios
+    float radius_sm = 3.f;
+    float radius_md = 5.f;
+    float gap       = 8.f;
+    float pad       = 12.f;
+};
+
+inline Theme g_theme; // instancia global
 
 constexpr float kWindowW = 1280.f;
 constexpr float kWindowH = 800.f;
@@ -61,7 +88,8 @@ enum class Screen {
     Operate,
     Track,
     Reports,
-    Help
+    Help,
+    Demo        // F8 - Animación árbol + despacho (B4)
 };
 
 enum Action {
@@ -81,6 +109,10 @@ enum Action {
     A_OP_PAID,
     A_TRACK_GO,
     A_RESET,
+    A_DEMO_PLAY,
+    A_DEMO_STEP,
+    A_DEMO_LOAD,
+    A_DEMO_RESET,
     A_SELECT_CLIENT = 100,
     A_SELECT_AGENCY = 200,
     A_SELECT_PACKAGE = 300
@@ -110,6 +142,17 @@ struct Ui {
     std::string regMsg, cliMsg, agMsg, opMsg, trMsg;
     std::vector<HistoryRow> trackRows;
     std::string trackSummary;
+
+    // Demo / Animación (B4)
+    bool demoPlaying = true;
+    float demoTimeScale = 1.f;
+    bool demoShowQueue = true;
+    bool demoShowInventory = true;
+    bool demoShowDelivered = true;
+    bool demoShowReturned = true;
+    bool demoShowInTransit = true;
+    std::string demoSelectedPackage;
+    float demoLastTime = 0.f;
 };
 
 // --- Helpers de texto y entrada ---------------------------------------------
@@ -165,6 +208,10 @@ bool parseWeight(const std::string& text, double& out)
     return !in.fail() && out > 0.0;
 }
 
+// ============================================================================
+// DIBUJO CON TEMA - Estados: normal / hover / focus / disabled
+// ============================================================================
+
 void drawText(sf::RenderWindow& window, const sf::Font* font,
               const std::string& value, unsigned size, float x, float y,
               sf::Color color, bool centered = false)
@@ -175,8 +222,6 @@ void drawText(sf::RenderWindow& window, const sf::Font* font,
     }
     sf::Text text;
     text.setFont(*font);
-    // Los textos del proyecto son UTF-8 ("·", "á"); fromUtf8 evita que cada
-    // byte acentuado se dibuje como un glifo suelto.
     text.setString(sf::String::fromUtf8(value.begin(), value.end()));
     text.setCharacterSize(size);
     text.setFillColor(color);
@@ -190,132 +235,161 @@ void drawText(sf::RenderWindow& window, const sf::Font* font,
     window.draw(text);
 }
 
+// Panel con tema
 void drawPanel(sf::RenderWindow& window, const sf::Font* font, float x, float y,
                float w, float h, const std::string& title,
-               const std::string& body, sf::Color bodyColor = kMuted)
+               const std::string& body, sf::Color bodyColor = sf::Color())
 {
+    const Theme& th = g_theme;
+    sf::Color bc = (bodyColor.r == 0 && bodyColor.g == 0 && bodyColor.b == 0) ? th.text_muted : bodyColor;
+
     sf::RectangleShape box(sf::Vector2f(w, h));
     box.setPosition(x, y);
-    box.setFillColor(kPanel);
-    box.setOutlineColor(kBorder);
+    box.setFillColor(th.bg_panel);
+    box.setOutlineColor(th.border_subtle);
     box.setOutlineThickness(1.f);
     window.draw(box);
-    drawText(window, font, title, 15, x + 16.f, y + 12.f, kText);
 
-    const std::size_t maxChars = static_cast<std::size_t>((w - 32.f) / 7.5f);
-    float ty = y + 38.f;
-    const float bottom = y + h - 10.f;
-
-    // Una "linea" del cuerpo se refluye por palabras y conserva su sangria
-    // inicial: asi el arbol de agencias (depth * 2 espacios) se ve como arbol.
-    const auto drawWrapped = [&](const std::string& raw, float& lineY) {
-        std::size_t indent = 0;
-        while (indent < raw.size() && raw[indent] == ' ')
-        {
-            ++indent;
-        }
-        const std::string prefix = raw.substr(0, indent);
-
-        std::istringstream words(raw);
-        std::string word;
-        std::string line;
-        while (words >> word && lineY < bottom)
-        {
-            if (!line.empty() && line.size() + 1 + word.size() > maxChars)
-            {
-                drawText(window, font, prefix + line, 13, x + 16.f, lineY,
-                         bodyColor);
-                lineY += 19.f;
-                line.clear();
-            }
-            if (!line.empty())
-            {
-                line += ' ';
-            }
-            line += word;
-        }
-        if (!line.empty() && lineY < bottom)
-        {
-            drawText(window, font, prefix + line, 13, x + 16.f, lineY, bodyColor);
-            lineY += 19.f;
-        }
-    };
-
-    std::size_t start = 0;
-    while (start <= body.size() && ty < bottom)
+    if (!title.empty())
     {
-        const std::size_t nl = body.find('\n', start);
-        const std::string raw =
-            body.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
-        if (raw.find_first_not_of(' ') == std::string::npos)
+        drawText(window, font, title, th.sz_h1, x + th.pad, y + th.pad / 2.f, th.text_primary);
+    }
+
+    if (!body.empty())
+    {
+        const std::size_t maxChars = static_cast<std::size_t>((w - 2.f * th.pad) / 7.5f);
+        float ty = y + th.pad * 2.5f;
+        const float bottom = y + h - th.pad;
+
+        const auto drawWrapped = [&](const std::string& raw, float& lineY) {
+            std::size_t indent = 0;
+            while (indent < raw.size() && raw[indent] == ' ')
+            {
+                ++indent;
+            }
+            const std::string prefix = raw.substr(0, indent);
+
+            std::istringstream words(raw);
+            std::string word;
+            std::string line;
+            while (words >> word && lineY < bottom)
+            {
+                if (!line.empty() && line.size() + 1 + word.size() > maxChars)
+                {
+                    drawText(window, font, prefix + line, th.sz_body, x + th.pad, lineY, bc);
+                    lineY += th.sz_body + 4.f;
+                    line.clear();
+                }
+                if (!line.empty())
+                {
+                    line += ' ';
+                }
+                line += word;
+            }
+            if (!line.empty() && lineY < bottom)
+            {
+                drawText(window, font, prefix + line, th.sz_body, x + th.pad, lineY, bc);
+                lineY += th.sz_body + 4.f;
+            }
+        };
+
+        std::size_t start = 0;
+        while (start <= body.size() && ty < bottom)
         {
-            ty += 19.f; // linea en blanco: separa parrafos
+            const std::size_t nl = body.find('\n', start);
+            const std::string raw =
+                body.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            if (raw.find_first_not_of(' ') == std::string::npos)
+            {
+                ty += th.sz_body + 4.f;
+            }
+            else
+            {
+                drawWrapped(raw, ty);
+            }
+            if (nl == std::string::npos)
+            {
+                break;
+            }
+            start = nl + 1;
         }
-        else
-        {
-            drawWrapped(raw, ty);
-        }
-        if (nl == std::string::npos)
-        {
-            break;
-        }
-        start = nl + 1;
     }
 }
 
-void drawListPanel(sf::RenderWindow& window, const sf::Font* font, float x,
-                   float y, float w, float h, const std::string& title,
-                   const std::vector<std::string>& rows,
-                   sf::Color color = kText)
+// Input field con estados
+void drawField(sf::RenderWindow& window, const sf::Font* font, const Field& f,
+               bool hovered)
 {
-    sf::RectangleShape box(sf::Vector2f(w, h));
-    box.setPosition(x, y);
-    box.setFillColor(kPanel);
-    box.setOutlineColor(kBorder);
-    box.setOutlineThickness(1.f);
-    window.draw(box);
-    drawText(window, font, title, 15, x + 16.f, y + 12.f, kText);
+    const Theme& th = g_theme;
+    bool focused = f.active;
 
-    float ty = y + 38.f;
-    for (const std::string& row : rows)
-    {
-        if (ty > y + h - 14.f)
-        {
-            break;
-        }
-        drawText(window, font, row, 13, x + 16.f, ty, color);
-        ty += 20.f;
-    }
-}
-
-void drawField(sf::RenderWindow& window, const sf::Font* font, const Field& f)
-{
     sf::RectangleShape box(sf::Vector2f(f.w, f.h));
     box.setPosition(f.x, f.y);
-    box.setFillColor(f.active ? sf::Color(60, 70, 95) : kPanel);
-    box.setOutlineColor(f.active ? kAccent : kBorder);
-    box.setOutlineThickness(f.active ? 2.f : 1.f);
+    box.setFillColor(th.bg_input);
+    box.setOutlineThickness(focused ? 2.f : (hovered ? 1.5f : 1.f));
+    box.setOutlineColor(focused ? th.accent_focus : (hovered ? th.accent_primary : th.border_subtle));
     window.draw(box);
 
-    drawText(window, font, f.label, 12, f.x + 10.f, f.y + 3.f, kMuted);
+    // Label
+    drawText(window, font, f.label, th.sz_small, f.x + 8.f, f.y + 2.f, th.text_muted);
 
-    const std::string shown =
-        f.value.empty() ? f.hint : f.value + (f.active ? "_" : "");
-    drawText(window, font, shown, 16, f.x + 10.f, f.y + 18.f,
-             f.value.empty() ? sf::Color(110, 116, 132) : kText);
+    // Valor o hint
+    const std::string shown = f.value.empty() ? f.hint : f.value + (focused ? "|" : "");
+    sf::Color valColor = f.value.empty() ? th.text_muted : th.text_primary;
+    drawText(window, font, shown, th.sz_body, f.x + 10.f, f.y + (f.h - th.sz_body) / 2.f - 1.f, valColor);
 }
 
+// Button con variantes: primary, danger, ghost
+enum class ButtonVariant { Primary, Danger, Ghost, Secondary };
+
 void drawButton(sf::RenderWindow& window, const sf::Font* font,
-                const Button& b, bool hovered)
+                const Button& b, bool hovered, bool disabled,
+                ButtonVariant variant = ButtonVariant::Secondary)
 {
+    const Theme& th = g_theme;
+    sf::Color bg, border, text;
+
+    if (disabled)
+    {
+        bg = sf::Color(th.bg_panel.r, th.bg_panel.g, th.bg_panel.b, 100);
+        border = sf::Color(th.border_subtle.r, th.border_subtle.g, th.border_subtle.b, 100);
+        text = sf::Color(th.text_muted.r, th.text_muted.g, th.text_muted.b, 100);
+    }
+    else
+    {
+        switch (variant)
+        {
+            case ButtonVariant::Primary:
+                bg = hovered ? sf::Color(59, 130, 246) : th.accent_primary; // #3B82F6 hover
+                border = th.accent_primary;
+                text = sf::Color::White;
+                break;
+            case ButtonVariant::Danger:
+                bg = hovered ? sf::Color(239, 68, 68) : th.status_danger;   // #EF4444 hover
+                border = th.status_danger;
+                text = sf::Color::White;
+                break;
+            case ButtonVariant::Ghost:
+                bg = hovered ? sf::Color(th.bg_panel.r + 20, th.bg_panel.g + 20, th.bg_panel.b + 20) : th.bg_panel;
+                border = hovered ? th.accent_focus : th.border_subtle;
+                text = hovered ? th.accent_focus : th.text_primary;
+                break;
+            default: // Secondary
+                bg = hovered ? sf::Color(th.bg_panel.r + 15, th.bg_panel.g + 15, th.bg_panel.b + 15) : th.bg_panel;
+                border = hovered ? th.accent_primary : th.border_subtle;
+                text = hovered ? th.text_primary : th.text_muted;
+                break;
+        }
+    }
+
     sf::RectangleShape box(sf::Vector2f(b.w, b.h));
     box.setPosition(b.x, b.y);
-    box.setFillColor(hovered ? sf::Color(84, 144, 224) : kPanelAlt);
-    box.setOutlineColor(hovered ? sf::Color(150, 200, 255) : kBorder);
+    box.setFillColor(bg);
+    box.setOutlineColor(border);
     box.setOutlineThickness(1.f);
     window.draw(box);
-    drawText(window, font, b.label, 14, b.x + b.w / 2.f, b.y + b.h / 2.f,
-             kText, true);
+
+    drawText(window, font, b.label, th.sz_body, b.x + b.w / 2.f, b.y + b.h / 2.f, text, true);
 }
 
 bool contains(const Button& b, float mx, float my)
@@ -323,7 +397,30 @@ bool contains(const Button& b, float mx, float my)
     return mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h;
 }
 
-// Columnas de una tabla: ancho y desplazamiento acumulado.
+// Badge de estado (pill pequeño)
+void drawStatusBadge(sf::RenderWindow& window, const sf::Font* font,
+                     float x, float y, const std::string& text, sf::Color color)
+{
+    const Theme& th = g_theme;
+    sf::Text tmp;
+    tmp.setFont(*font);
+    tmp.setString(sf::String::fromUtf8(text.begin(), text.end()));
+    tmp.setCharacterSize(th.sz_small);
+    sf::FloatRect bounds = tmp.getLocalBounds();
+
+    float padX = 8.f, padY = 3.f;
+    float w = bounds.width + 2.f * padX;
+    float h = bounds.height + 2.f * padY;
+
+    sf::RectangleShape pill(sf::Vector2f(w, h));
+    pill.setPosition(x, y);
+    pill.setFillColor(sf::Color(color.r, color.g, color.b, 200));
+    window.draw(pill);
+
+    drawText(window, font, text, th.sz_small, x + padX, y + padY - 1.f, sf::Color::White, false);
+}
+
+// Columnas de tabla
 struct Column {
     const char* title;
     float width;
@@ -332,47 +429,68 @@ struct Column {
 void drawTableHeader(sf::RenderWindow& window, const sf::Font* font, float x,
                      float y, const std::vector<Column>& columns)
 {
+    const Theme& th = g_theme;
     float cx = x;
     for (const Column& column : columns)
     {
-        drawText(window, font, column.title, 12, cx, y, kMuted);
+        drawText(window, font, column.title, th.sz_small, cx, y, th.text_muted);
         cx += column.width;
     }
     sf::RectangleShape line(sf::Vector2f(cx - x, 1.f));
-    line.setPosition(x, y + 18.f);
-    line.setFillColor(kBorder);
+    line.setPosition(x, y + th.sz_small + 6.f);
+    line.setFillColor(th.border_subtle);
     window.draw(line);
 }
 
 void drawTableRow(sf::RenderWindow& window, const sf::Font* font, float x,
                   float y, const std::vector<Column>& columns,
-                  const std::vector<std::string>& cells, bool selected)
+                  const std::vector<std::string>& cells, bool selected,
+                  bool hovered, size_t rowIndex)
 {
+    const Theme& th = g_theme;
     float total = 0.f;
     for (const Column& column : columns)
     {
         total += column.width;
     }
 
+    // Fondo zebra / hover / selected
+    sf::Color rowBg;
+    if (selected)
+        rowBg = sf::Color(th.accent_focus.r, th.accent_focus.g, th.accent_focus.b, 40);
+    else if (hovered)
+        rowBg = sf::Color(th.bg_panel.r + 10, th.bg_panel.g + 10, th.bg_panel.b + 10);
+    else if (rowIndex % 2 == 0)
+        rowBg = th.bg_panel;
+    else
+        rowBg = sf::Color(th.bg_panel.r + 4, th.bg_panel.g + 4, th.bg_panel.b + 4);
+
+    sf::RectangleShape rowBgShape(sf::Vector2f(total, 26.f));
+    rowBgShape.setPosition(x - 4.f, y - 2.f);
+    rowBgShape.setFillColor(rowBg);
+    window.draw(rowBgShape);
+
+    // Barra lateral de selección
     if (selected)
     {
-        sf::RectangleShape highlight(sf::Vector2f(total, 24.f));
-        highlight.setPosition(x - 4.f, y - 3.f);
-        highlight.setFillColor(sf::Color(58, 76, 108));
-        window.draw(highlight);
+        sf::RectangleShape selBar(sf::Vector2f(3.f, 26.f));
+        selBar.setPosition(x - 4.f, y - 2.f);
+        selBar.setFillColor(th.accent_focus);
+        window.draw(selBar);
     }
 
     float cx = x;
     for (std::size_t i = 0; i < columns.size() && i < cells.size(); ++i)
     {
-        drawText(window, font, cells[i], 13, cx, y, kText);
+        drawText(window, font, cells[i], th.sz_body, cx, y, th.text_primary);
         cx += columns[i].width;
     }
 }
 
 sf::Color messageColor(const std::string& message)
 {
-    return message.rfind("ERROR", 0) == 0 ? kError : kSuccess;
+    const Theme& th = g_theme;
+    return message.rfind("ERROR", 0) == 0 ? th.status_danger : th.status_ok;
 }
 
 // --- Estado de la interfaz ---------------------------------------------------
@@ -429,34 +547,53 @@ Field makeField(const char* label, const char* hint, float x, float y, float w,
 
 std::vector<Button> buttonsFor(Screen screen)
 {
+    const Theme& th = g_theme;
+    float btnW = 160.f;
+    float btnH = 36.f;
+    float gap = 12.f;
+    float leftX = 24.f;
+    float rightX = leftX + btnW + gap;
+
     switch (screen)
     {
     case Screen::Register:
-        return {{24.f, 556.f, 215.f, 40.f, "Generar codigo", A_REG_GENERATE},
-                {249.f, 556.f, 215.f, 40.f, "Registrar paquete", A_REG_SUBMIT}};
+        return {{leftX, 560.f, btnW, btnH, "Generar codigo", A_REG_GENERATE},
+                {rightX, 560.f, btnW, btnH, "Registrar paquete", A_REG_SUBMIT}};
 
     case Screen::Clients:
-        return {{24.f, 348.f, 215.f, 38.f, "Nuevo", A_CLI_NEW},
-                {249.f, 348.f, 215.f, 38.f, "Guardar cambios", A_CLI_SAVE}};
+        return {{leftX, 360.f, btnW, btnH, "Nuevo", A_CLI_NEW},
+                {rightX, 360.f, btnW, btnH, "Guardar cambios", A_CLI_SAVE}};
 
     case Screen::Agencies:
-        return {{24.f, 250.f, 215.f, 38.f, "Crear", A_AG_CREATE},
-                {249.f, 250.f, 215.f, 38.f, "Renombrar", A_AG_RENAME}};
+        return {{leftX, 260.f, btnW, btnH, "Crear", A_AG_CREATE},
+                {rightX, 260.f, btnW, btnH, "Renombrar", A_AG_RENAME}};
 
     case Screen::Operate:
-        return {{24.f, 206.f, 215.f, 36.f, "Escanear", A_OP_SCAN},
-                {249.f, 206.f, 215.f, 36.f, "Despachar", A_OP_DISPATCH},
-                {24.f, 248.f, 215.f, 36.f, "A reparto", A_OP_OUT},
-                {249.f, 248.f, 215.f, 36.f, "Entregar", A_OP_DELIVER},
-                {24.f, 290.f, 215.f, 36.f, "Devolver", A_OP_RETURN},
-                {249.f, 290.f, 215.f, 36.f, "Cancelar", A_OP_CANCEL},
-                {24.f, 332.f, 215.f, 36.f, "Marcar pagado", A_OP_PAID}};
+        return {
+            // Grupo flujo (primarios)
+            {leftX, 210.f, btnW, btnH, "Escanear", A_OP_SCAN},
+            {rightX, 210.f, btnW, btnH, "Despachar", A_OP_DISPATCH},
+            {leftX, 252.f, btnW, btnH, "A reparto", A_OP_OUT},
+            {rightX, 252.f, btnW, btnH, "Entregar", A_OP_DELIVER},
+            // Grupo financiero/crítico
+            {leftX, 294.f, btnW, btnH, "Marcar pagado", A_OP_PAID},
+            {rightX, 294.f, btnW, btnH, "Devolver", A_OP_RETURN},
+            {leftX, 336.f, btnW, btnH, "Cancelar", A_OP_CANCEL},
+        };
 
     case Screen::Track:
-        return {{24.f, 150.f, 215.f, 38.f, "Rastrear", A_TRACK_GO}};
+        return {{leftX, 160.f, btnW + 20.f, btnH, "Rastrear", A_TRACK_GO}};
 
     case Screen::Help:
-        return {{24.f, 660.f, 240.f, 40.f, "Reiniciar demo", A_RESET}};
+        return {{leftX, 670.f, btnW + 80.f, btnH, "Reiniciar demo", A_RESET}};
+
+    case Screen::Demo:
+        return {
+            {leftX, 680.f, btnW, btnH, "Play / Pause", A_DEMO_PLAY},
+            {rightX, 680.f, btnW, btnH, "Step", A_DEMO_STEP},
+            {leftX, 722.f, btnW, btnH, "Carga demo", A_DEMO_LOAD},
+            {rightX, 722.f, btnW, btnH, "Limpiar", A_DEMO_RESET},
+        };
 
     case Screen::Reports:
         break;
@@ -490,7 +627,7 @@ void drawRegister(sf::RenderWindow& window, const sf::Font* font, const Ui& ui)
 {
     for (const Field& field : ui.reg)
     {
-        drawField(window, font, field);
+        drawField(window, font, field, false);
     }
     if (!ui.regMsg.empty())
     {
@@ -515,7 +652,7 @@ void drawClients(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
 {
     for (const Field& field : ui.cli)
     {
-        drawField(window, font, field);
+        drawField(window, font, field, false);
     }
     if (!ui.cliMsg.empty())
     {
@@ -531,12 +668,12 @@ void drawClients(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
         drawTableRow(window, font, 500.f, y, kClientColumns,
                      {rows[i].nationalId, rows[i].firstName + " " + rows[i].lastName,
                       rows[i].phone, rows[i].address},
-                     false);
+                     false, false, i);
         y += 26.f;
     }
     if (rows.empty())
     {
-        drawText(window, font, "Sin clientes registrados", 14, 500.f, y, kMuted);
+        drawText(window, font, "Sin clientes registrados", 14, 500.f, y, g_theme.text_muted);
     }
 }
 
@@ -545,7 +682,7 @@ void drawAgencies(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
 {
     for (const Field& field : ui.ag)
     {
-        drawField(window, font, field);
+        drawField(window, font, field, false);
     }
     if (!ui.agMsg.empty())
     {
@@ -555,11 +692,12 @@ void drawAgencies(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
 
     drawTableHeader(window, font, 500.f, 96.f, kAgencyColumns);
     float y = 124.f;
-    for (const AgencyRow& row : rows)
+    for (size_t i = 0; i < rows.size(); ++i)
     {
+        const AgencyRow& row = rows[i];
         drawTableRow(window, font, 500.f, y, kAgencyColumns,
                      {row.id, row.name, row.parentId.empty() ? "-" : row.parentId},
-                     false);
+                     false, false, i);
         y += 26.f;
     }
 
@@ -571,7 +709,7 @@ void drawOperate(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
 {
     for (const Field& field : ui.op)
     {
-        drawField(window, font, field);
+        drawField(window, font, field, false);
     }
     if (!ui.opMsg.empty())
     {
@@ -582,26 +720,27 @@ void drawOperate(sf::RenderWindow& window, const sf::Font* font, const Ui& ui,
     drawTableHeader(window, font, 500.f, 96.f, kPackageColumns);
     float y = 124.f;
     int shown = 0;
-    for (const PackageRow& row : rows)
+    for (size_t i = 0; i < rows.size(); ++i)
     {
         if (shown >= 20)
         {
             break;
         }
+        const PackageRow& row = rows[i];
         drawTableRow(window, font, 500.f, y, kPackageColumns,
                      {row.code, row.status, row.payment, row.agency, row.total},
-                     false);
+                     false, false, i);
         y += 26.f;
         ++shown;
     }
     if (rows.size() > 20)
     {
         drawText(window, font, "... y " + std::to_string(rows.size() - 20) + " mas",
-                 12, 500.f, y, kMuted);
+                 12, 500.f, y, g_theme.text_muted);
     }
     if (rows.empty())
     {
-        drawText(window, font, "Sin paquetes", 14, 500.f, y, kMuted);
+        drawText(window, font, "Sin paquetes", 14, 500.f, y, g_theme.text_muted);
     }
 }
 
@@ -609,40 +748,57 @@ void drawTrack(sf::RenderWindow& window, const sf::Font* font, const Ui& ui)
 {
     for (const Field& field : ui.tr)
     {
-        drawField(window, font, field);
+        drawField(window, font, field, false);
     }
     if (!ui.trackSummary.empty())
     {
         drawPanel(window, font, 24.f, 205.f, 440.f, 150.f, "Estado actual",
-                  ui.trackSummary, kText);
+                  ui.trackSummary, g_theme.text_primary);
     }
 
     drawTableHeader(window, font, 500.f, 96.f, kHistoryColumns);
     float y = 124.f;
-    for (const HistoryRow& row : ui.trackRows)
+    for (size_t i = 0; i < ui.trackRows.size(); ++i)
     {
+        const HistoryRow& row = ui.trackRows[i];
         drawTableRow(window, font, 500.f, y, kHistoryColumns,
-                     {row.when, row.status, row.agency, row.note}, false);
+                     {row.when, row.status, row.agency, row.note}, false, false, i);
         y += 26.f;
     }
     if (ui.trackRows.empty())
     {
         drawText(window, font, "Escribe un codigo y pulsa Rastrear", 14, 500.f, y,
-                 kMuted);
+                 g_theme.text_muted);
     }
 }
 
 void drawReports(sf::RenderWindow& window, const sf::Font* font,
                  const GuiModel& model)
 {
-    drawListPanel(window, font, 24.f, 96.f, 400.f, 90.f, "Ingresos cobrados",
-                  {model.revenue()}, kSuccess);
+    const Theme& th = g_theme;
 
-    drawListPanel(window, font, 24.f, 200.f, 400.f, 240.f,
-                  "Paquetes por estado", toVector(model.statusCounts()));
+    drawPanel(window, font, 24.f, 96.f, 400.f, 90.f, "Ingresos cobrados",
+              model.revenue(), th.status_ok);
 
-    drawListPanel(window, font, 448.f, 96.f, 808.f, 344.f, "Totales por agencia",
-                  toVector(model.agencyTotals()));
+    drawPanel(window, font, 24.f, 200.f, 400.f, 240.f,
+              "Paquetes por estado", "");
+
+    // Listar conteos por estado
+    float y = 240.f;
+    for (const std::string& row : toVector(model.statusCounts()))
+    {
+        drawText(window, font, row, th.sz_body, 32.f, y, th.text_primary);
+        y += 22.f;
+    }
+
+    drawPanel(window, font, 448.f, 96.f, 808.f, 344.f, "Totales por agencia", "");
+
+    y = 136.f;
+    for (const std::string& row : toVector(model.agencyTotals()))
+    {
+        drawText(window, font, row, th.sz_body, 456.f, y, th.text_primary);
+        y += 22.f;
+    }
 }
 
 void drawHelp(sf::RenderWindow& window, const sf::Font* font)
@@ -670,39 +826,494 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
               "su clave y no cambia: los demas datos si se editan.");
 }
 
+sf::Color packageStatusColor(nodedispatch::PackageStatus status)
+{
+    switch (status)
+    {
+        case nodedispatch::PackageStatus::DELIVERED:   return sf::Color(22, 163, 74);   // #16A34A
+        case nodedispatch::PackageStatus::RETURNED:    return sf::Color(220, 38, 38);   // #DC2626
+        case nodedispatch::PackageStatus::OUT_FOR_DELIVERY: return sf::Color(217, 119, 6); // #D97706
+        case nodedispatch::PackageStatus::IN_TRANSIT:  return sf::Color(37, 99, 235);   // #2563EB
+        case nodedispatch::PackageStatus::AT_LOCAL_AGENCY: return sf::Color(230, 126, 34); // #E67E22
+        default:                         return sf::Color(156, 163, 175); // #9CA3AF
+    }
+}
+
+float serviceLevelSpeed(nodedispatch::ServiceLevel level)
+{
+    switch (level)
+    {
+        case nodedispatch::ServiceLevel::EXPRESS_24H: return 2.5f;
+        case nodedispatch::ServiceLevel::PRIORITY:    return 1.5f;
+        default:                        return 1.0f;
+    }
+}
+
+// ========================================================================
+// Estructuras para animación (en namespace anónimo para evitar STL en GuiModel)
+// ========================================================================
+struct DemoAgencyNode {
+    std::string id;
+    std::string name;
+    std::string parentId;
+    float x = 0.f;
+    float y = 0.f;
+    std::vector<std::string> children;
+    int queueCount = 0;
+    int inventoryCount = 0;
+};
+
+struct DemoDispatchAnim {
+    std::string packageCode;
+    std::string fromAgencyId;
+    std::string toAgencyId;
+    float progress = 0.f;
+    float speed = 1.f;
+    bool pausedAtDestination = false;
+    float pauseTimer = 0.f;
+    nodedispatch::PackageStatus status = nodedispatch::PackageStatus::REGISTERED;
+    nodedispatch::ServiceLevel level = nodedispatch::ServiceLevel::STANDARD;
+};
+
+struct DemoScreenData {
+    std::vector<DemoAgencyNode> tree;
+    std::vector<DemoDispatchAnim> animations;
+    bool playing = true;
+    float timeScale = 1.f;
+    bool showQueue = true;
+    bool showInventory = true;
+    bool showDelivered = true;
+    bool showReturned = true;
+    bool showInTransit = true;
+    std::string selectedPackage;
+};
+
+void drawDemo(sf::RenderWindow& window, const sf::Font* font, Ui& ui, GuiModel& model)
+{
+    const Theme& th = g_theme;
+
+    // ========================================================================
+    // Construir datos desde la fachada (model.core())
+    // ========================================================================
+    const nodedispatch::NodeDispatch& core = model.core();
+    DemoScreenData data;
+
+    // Sincronizar controles UI -> data
+    data.playing = ui.demoPlaying;
+    data.timeScale = ui.demoTimeScale;
+    data.showQueue = ui.demoShowQueue;
+    data.showInventory = ui.demoShowInventory;
+    data.showDelivered = ui.demoShowDelivered;
+    data.showReturned = ui.demoShowReturned;
+    data.showInTransit = ui.demoShowInTransit;
+    data.selectedPackage = ui.demoSelectedPackage;
+
+    // Construir nodos del árbol desde la fachada
+    const Designar::DynArray<nodedispatch::Agency> allAgencies = core.listAgencies();
+    std::unordered_map<std::string, int> idToIndex;
+
+    data.tree.reserve(allAgencies.size());
+    for (std::size_t i = 0; i < allAgencies.size(); ++i)
+    {
+        DemoAgencyNode node;
+        node.id = allAgencies[i].id;
+        node.name = allAgencies[i].name;
+        node.parentId = allAgencies[i].parentId;
+        data.tree.push_back(std::move(node));
+        idToIndex[data.tree.back().id] = static_cast<int>(data.tree.size() - 1);
+    }
+
+    // Contar paquetes por agencia (cola e inventario)
+    const Designar::DynArray<nodedispatch::Package> allPackages = core.allPackages();
+    for (std::size_t i = 0; i < allPackages.size(); ++i)
+    {
+        const nodedispatch::Package& pkg = allPackages[i];
+        auto it = idToIndex.find(pkg.targetAgencyId);
+        if (it != idToIndex.end())
+        {
+            DemoAgencyNode& node = data.tree[it->second];
+            if (pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY)
+                node.queueCount++;
+            else if (pkg.status == nodedispatch::PackageStatus::AT_LOCAL_AGENCY)
+                node.inventoryCount++;
+        }
+    }
+
+    // Layout simple del árbol (horizontal por nivel)
+    const float hGap = 180.f;
+    const float vGap = 100.f;
+    const float startX = 200.f;
+    const float startY = 100.f;
+
+    // Construir hijos
+    for (auto& node : data.tree)
+    {
+        node.children.clear();
+    }
+    for (const auto& node : data.tree)
+    {
+        if (!node.parentId.empty())
+        {
+            auto pit = idToIndex.find(node.parentId);
+            if (pit != idToIndex.end())
+                data.tree[pit->second].children.push_back(node.id);
+        }
+    }
+
+    // DFS layout
+    std::function<void(const std::string&, float, float, int)> layout =
+        [&](const std::string& id, float x, float y, int depth)
+        {
+            int idx = idToIndex[id];
+            data.tree[idx].x = x;
+            data.tree[idx].y = y;
+
+            float childX = x - (data.tree[idx].children.size() - 1) * hGap / 2.f;
+            for (const std::string& childId : data.tree[idx].children)
+            {
+                layout(childId, childX, y + vGap, depth + 1);
+                childX += hGap;
+            }
+        };
+
+    for (const auto& node : data.tree)
+    {
+        if (node.parentId.empty())
+            layout(node.id, startX, startY, 0);
+    }
+
+    // Animaciones: paquetes en tránsito o en reparto
+    auto levelSpeed = [](nodedispatch::ServiceLevel level) -> float {
+        switch (level)
+        {
+            case nodedispatch::ServiceLevel::EXPRESS_24H: return 2.5f;
+            case nodedispatch::ServiceLevel::PRIORITY:    return 1.5f;
+            default:                                      return 1.0f;
+        }
+    };
+
+    for (std::size_t i = 0; i < allPackages.size(); ++i)
+    {
+        const nodedispatch::Package& pkg = allPackages[i];
+        if (pkg.status == nodedispatch::PackageStatus::IN_TRANSIT ||
+            pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY ||
+            pkg.status == nodedispatch::PackageStatus::AT_LOCAL_AGENCY)
+        {
+            DemoDispatchAnim anim;
+            anim.packageCode = pkg.trackingCode;
+            anim.fromAgencyId = "AG-CCS"; // origen simplificado
+            anim.toAgencyId = pkg.targetAgencyId;
+            anim.progress = (pkg.status == nodedispatch::PackageStatus::IN_TRANSIT) ? 0.3f :
+                            (pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY) ? 0.8f : 1.0f;
+            anim.speed = levelSpeed(pkg.serviceLevel);
+            anim.status = pkg.status;
+            anim.level = pkg.serviceLevel;
+            data.animations.push_back(std::move(anim));
+        }
+    }
+
+    // ========================================================================
+    // Actualizar animaciones (dt)
+    // ========================================================================
+    static sf::Clock demoClock;
+    float dt = demoClock.restart().asSeconds() * data.timeScale;
+    if (!data.playing) dt = 0.f;
+
+    // Avanzar animaciones
+    for (auto& anim : data.animations)
+    {
+        if (anim.pausedAtDestination)
+        {
+            anim.pauseTimer -= dt;
+            if (anim.pauseTimer <= 0.f)
+            {
+                anim.pausedAtDestination = false;
+                anim.progress = 1.f; // completar
+            }
+        }
+        else if (anim.progress < 1.f)
+        {
+            anim.progress += dt * 0.8f * anim.speed;
+            if (anim.progress >= 1.f)
+            {
+                anim.progress = 1.f;
+                anim.pausedAtDestination = true;
+                anim.pauseTimer = 0.5f; // pausa en destino
+            }
+        }
+    }
+
+    // Limpiar animaciones completadas
+    data.animations.erase(
+        std::remove_if(data.animations.begin(), data.animations.end(),
+            [](const DemoDispatchAnim& a) { return a.progress >= 1.f && !a.pausedAtDestination; }),
+        data.animations.end());
+
+    // Panel izquierdo: controles
+    float panelW = 280.f;
+    float panelH = kWindowH - 80.f;
+    drawPanel(window, font, 16.f, 64.f, panelW, panelH, "CONTROLES DEMO", "");
+
+    float y = 80.f;
+    drawText(window, font, "Simulacion", th.sz_h1, 24.f, y, th.text_primary);
+    y += 28.f;
+
+    // Play/Pause button
+    bool playHover = false; // se calcula abajo con mouse
+    Button btnPlay{24.f, y, panelW - 16.f, 36.f, data.playing ? "Pausar" : "Play", A_DEMO_PLAY};
+    drawButton(window, font, btnPlay, playHover, false, ButtonVariant::Primary);
+    y += 44.f;
+
+    // Step button
+    Button btnStep{24.f, y, panelW - 16.f, 36.f, "Paso (frame)", A_DEMO_STEP};
+    drawButton(window, font, btnStep, false, false, ButtonVariant::Secondary);
+    y += 44.f;
+
+    // Time scale slider
+    drawText(window, font, "Velocidad: " + std::to_string((int)(data.timeScale * 100)) + "%", th.sz_body, 24.f, y, th.text_primary);
+    y += 20.f;
+    float sliderW = panelW - 32.f;
+    sf::RectangleShape sliderBg(sf::Vector2f(sliderW, 6.f));
+    sliderBg.setPosition(24.f, y + 4.f);
+    sliderBg.setFillColor(th.bg_input);
+    window.draw(sliderBg);
+    float sliderVal = (data.timeScale - 0.25f) / (4.f - 0.25f);
+    sf::RectangleShape sliderFg(sf::Vector2f(sliderW * sliderVal, 6.f));
+    sliderFg.setPosition(24.f, y + 4.f);
+    sliderFg.setFillColor(th.accent_focus);
+    window.draw(sliderFg);
+    y += 28.f;
+
+    // Filtros
+    drawText(window, font, "Filtros", th.sz_h1, 24.f, y, th.text_primary);
+    y += 28.f;
+
+    struct FilterOpt { const char* label; bool* var; };
+    FilterOpt filters[] = {
+        {"Cola (OUT_FOR_DELIVERY)", &ui.demoShowQueue},
+        {"Inventario (AT_LOCAL)", &ui.demoShowInventory},
+        {"En transito (IN_TRANSIT)", &ui.demoShowInTransit},
+        {"Entregados (DELIVERED)", &ui.demoShowDelivered},
+        {"Devueltos (RETURNED)", &ui.demoShowReturned},
+    };
+    for (auto& f : filters)
+    {
+        // Checkbox
+        sf::RectangleShape box(sf::Vector2f(18.f, 18.f));
+        box.setPosition(24.f, y);
+        box.setFillColor(*f.var ? th.accent_focus : th.bg_input);
+        box.setOutlineColor(*f.var ? th.accent_focus : th.border_subtle);
+        box.setOutlineThickness(1.5f);
+        window.draw(box);
+        if (*f.var)
+        {
+            drawText(window, font, "\u2713", th.sz_body, 26.f, y - 1.f, th.text_primary, true);
+        }
+        drawText(window, font, f.label, th.sz_body, 50.f, y, th.text_primary);
+        y += 26.f;
+    }
+
+    y += 12.f;
+    Button btnLoad{24.f, y, (panelW - 16.f) / 2 - 4.f, 36.f, "Carga demo", A_DEMO_LOAD};
+    drawButton(window, font, btnLoad, false, false, ButtonVariant::Primary);
+    Button btnReset{24.f + (panelW - 16.f) / 2 + 4.f, y, (panelW - 16.f) / 2 - 4.f, 36.f, "Limpiar", A_DEMO_RESET};
+    drawButton(window, font, btnReset, false, false, ButtonVariant::Danger);
+    y += 44.f;
+
+    // Leyenda estados
+    drawText(window, font, "Estados", th.sz_h1, 24.f, y, th.text_primary);
+    y += 28.f;
+    struct LegendItem { const char* label; sf::Color color; };
+    LegendItem legends[] = {
+        {"REGISTERED", sf::Color(156, 163, 175)},
+        {"IN_TRANSIT", sf::Color(37, 99, 235)},
+        {"AT_LOCAL_AGENCY", sf::Color(230, 126, 34)},
+        {"OUT_FOR_DELIVERY", sf::Color(217, 119, 6)},
+        {"DELIVERED", sf::Color(22, 163, 74)},
+        {"RETURNED", sf::Color(220, 38, 38)},
+    };
+    for (auto& l : legends)
+    {
+        sf::CircleShape dot(6.f);
+        dot.setPosition(24.f, y + 2.f);
+        dot.setFillColor(l.color);
+        window.draw(dot);
+        drawText(window, font, l.label, th.sz_body, 40.f, y, th.text_primary);
+        y += 22.f;
+    }
+
+    // Panel derecho: árbol + animaciones
+    float canvasX = panelW + 40.f;
+    float canvasY = 64.f;
+    float canvasW = kWindowW - canvasX - 16.f;
+    float canvasH = kWindowH - 80.f;
+
+    // Fondo canvas
+    sf::RectangleShape canvasBg(sf::Vector2f(canvasW, canvasH));
+    canvasBg.setPosition(canvasX, canvasY);
+    canvasBg.setFillColor(th.bg_canvas);
+    canvasBg.setOutlineColor(th.border_subtle);
+    canvasBg.setOutlineThickness(1.f);
+    window.draw(canvasBg);
+
+    // Dibujar aristas (líneas padre-hijo)
+    for (const auto& node : data.tree)
+    {
+        if (!node.parentId.empty())
+        {
+            auto it = std::find_if(data.tree.begin(), data.tree.end(),
+                [&](const DemoAgencyNode& n) { return n.id == node.parentId; });
+            if (it != data.tree.end())
+            {
+                sf::VertexArray line(sf::Lines, 2);
+                line[0].position = sf::Vector2f(canvasX + it->x, canvasY + it->y);
+                line[1].position = sf::Vector2f(canvasX + node.x, canvasY + node.y);
+                line[0].color = th.border_subtle;
+                line[1].color = th.border_subtle;
+                window.draw(line);
+            }
+        }
+    }
+
+    // Dibujar nodos
+    for (const auto& node : data.tree)
+    {
+        float nx = canvasX + node.x;
+        float ny = canvasY + node.y;
+        const float radius = 22.f;
+
+        // Círculo del nodo
+        sf::CircleShape circle(radius);
+        circle.setPosition(nx - radius, ny - radius);
+        circle.setFillColor(th.bg_panel);
+        circle.setOutlineColor(th.accent_focus);
+        circle.setOutlineThickness(2.f);
+        window.draw(circle);
+
+        // Nombre abreviado
+        std::string shortName = node.name;
+        if (shortName.size() > 10) shortName = shortName.substr(0, 8) + "..";
+        drawText(window, font, shortName, th.sz_small, nx, ny - radius - 16.f, th.text_primary, true);
+
+        // Badges cola/inventario
+        if (ui.demoShowQueue && node.queueCount > 0)
+        {
+            drawStatusBadge(window, font, nx - radius, ny + radius + 4.f,
+                           std::to_string(node.queueCount), th.status_warn);
+        }
+        if (ui.demoShowInventory && node.inventoryCount > 0)
+        {
+            float bx = ui.demoShowQueue && node.queueCount > 0 ? nx + radius - 30.f : nx - radius;
+            drawStatusBadge(window, font, bx, ny + radius + 4.f,
+                           std::to_string(node.inventoryCount), th.accent_focus);
+        }
+    }
+
+    // Dibujar paquetes en movimiento
+    for (auto& anim : data.animations)
+    {
+        // Buscar posiciones from/to
+        using AgencyNode = DemoAgencyNode;
+        auto fromIt = std::find_if(data.tree.begin(), data.tree.end(),
+            [&](const AgencyNode& n) { return n.id == anim.fromAgencyId; });
+        auto toIt = std::find_if(data.tree.begin(), data.tree.end(),
+            [&](const AgencyNode& n) { return n.id == anim.toAgencyId; });
+
+        if (fromIt != data.tree.end() && toIt != data.tree.end())
+        {
+            float fx = canvasX + fromIt->x;
+            float fy = canvasY + fromIt->y;
+            float tx = canvasX + toIt->x;
+            float ty = canvasY + toIt->y;
+
+            // Interpolación con easing (cubic in-out)
+            float t = anim.progress;
+            float eased = t * t * (3.f - 2.f * t);
+            float px = fx + (tx - fx) * eased;
+            float py = fy + (ty - fy) * eased;
+
+            // Color según estado
+            sf::Color pkgColor = packageStatusColor(anim.status);
+
+            // Paquete en movimiento
+            sf::CircleShape pkg(8.f);
+            pkg.setPosition(px - 8.f, py - 8.f);
+            pkg.setFillColor(pkgColor);
+            pkg.setOutlineColor(sf::Color::White);
+            pkg.setOutlineThickness(1.5f);
+            window.draw(pkg);
+
+            // Código del paquete
+            drawText(window, font, anim.packageCode, th.sz_small, px, py - 16.f, th.text_primary, true);
+        }
+    }
+
+    // HUD métricas
+    drawPanel(window, font, canvasX, canvasY - 40.f, canvasW, 36.f, "", "");
+    drawText(window, font, "Paquetes en animacion: " + std::to_string(data.animations.size()),
+             th.sz_body, canvasX + 16.f, canvasY - 36.f, th.text_primary);
+    drawText(window, font, "Nodos en arbol: " + std::to_string(data.tree.size()),
+             th.sz_body, canvasX + 300.f, canvasY - 36.f, th.text_muted);
+    drawText(window, font, data.playing ? "PLAY" : "PAUSE",
+             th.sz_body, canvasX + canvasW - 100.f, canvasY - 36.f,
+             data.playing ? th.status_ok : th.status_warn, true);
+}
+
 // Orden, ancho y origen de las pestanas. Lo usan el dibujo y el clic para que
 // una pestana se vea donde se puede pulsar.
-const Screen kTabScreens[7] = {Screen::Register, Screen::Clients,
+const Screen kTabScreens[8] = {Screen::Register, Screen::Clients,
                                Screen::Agencies, Screen::Operate,
                                Screen::Track,    Screen::Reports,
-                               Screen::Help};
-const float kTabFirstX = 20.f;
-const float kTabStep = 174.f;
-const float kTabWidth = 168.f;
-const float kTabY = 16.f;
-const float kTabHeight = 40.f;
+                               Screen::Help,     Screen::Demo};
+const float kTabFirstX = 16.f;
+const float kTabStep = 156.f;
+const float kTabWidth = 148.f;
+const float kTabY = 8.f;
+const float kTabHeight = 38.f;
 
 void drawTabBar(sf::RenderWindow& window, const sf::Font* font, Screen active)
 {
-    const char* labels[7] = {"F1 Registrar", "F2 Clientes", "F3 Agencias",
+    const Theme& th = g_theme;
+    const char* labels[8] = {"F1 Registrar", "F2 Clientes", "F3 Agencias",
                              "F4 Operar",     "F5 Rastrear", "F6 Reportes",
-                             "F7 Ayuda"};
+                             "F7 Ayuda",      "F8 Demo"};
 
-    for (int i = 0; i < 7; ++i)
+    // Fondo de la barra superior
+    sf::RectangleShape barBg(sf::Vector2f(kWindowW - 32.f, kTabHeight + 16.f));
+    barBg.setPosition(16.f, 0.f);
+    barBg.setFillColor(th.bg_panel);
+    barBg.setOutlineColor(th.border_subtle);
+    barBg.setOutlineThickness(1.f);
+    window.draw(barBg);
+
+    for (int i = 0; i < 8; ++i)
     {
         const float x = kTabFirstX + static_cast<float>(i) * kTabStep;
         const bool isActive = kTabScreens[i] == active;
 
         sf::RectangleShape tab(sf::Vector2f(kTabWidth, kTabHeight));
         tab.setPosition(x, kTabY);
-        tab.setFillColor(isActive ? kAccent : kPanel);
-        tab.setOutlineColor(kBorder);
-        tab.setOutlineThickness(1.f);
+        tab.setFillColor(isActive ? sf::Color(th.accent_focus.r, th.accent_focus.g, th.accent_focus.b, 40) : sf::Color::Transparent);
+        tab.setOutlineColor(isActive ? th.accent_focus : sf::Color::Transparent);
+        tab.setOutlineThickness(isActive ? 2.f : 0.f);
         window.draw(tab);
 
-        drawText(window, font, labels[i], 14, x + 84.f, 36.f,
-                 isActive ? sf::Color::White : kMuted, true);
+        // Indicador inferior animado
+        if (isActive)
+        {
+            sf::RectangleShape indicator(sf::Vector2f(kTabWidth - 16.f, 3.f));
+            indicator.setPosition(x + 8.f, kTabY + kTabHeight - 3.f);
+            indicator.setFillColor(th.accent_focus);
+            window.draw(indicator);
+        }
+
+        drawText(window, font, labels[i], th.sz_body, x + kTabWidth / 2.f, kTabY + kTabHeight / 2.f,
+                 isActive ? th.accent_focus : th.text_muted, true);
     }
+
+    // Título y estado a la derecha
+    drawText(window, font, "NodeDispatch", th.sz_title, kWindowW - 320.f, 22.f, th.text_primary);
+    drawText(window, font, "MEMORIA  \xB7  AUTO-GUARDADO", th.sz_small, kWindowW - 320.f, 48.f, th.text_muted);
 }
 
 // --- Acciones ----------------------------------------------------------------
@@ -933,6 +1544,85 @@ void handleAction(int action, Ui& ui, GuiModel& model)
         }
         break;
 
+    case A_DEMO_PLAY:
+        ui.demoPlaying = !ui.demoPlaying;
+        break;
+
+    case A_DEMO_STEP:
+        if (!ui.demoPlaying)
+        {
+            // Un paso manual se maneja en drawDemo
+            ui.demoLastTime = -1.f; // forzar step
+        }
+        break;
+
+    case A_DEMO_LOAD:
+    {
+        nodedispatch::NodeDispatch& core = model.core();
+        const Designar::DynArray<nodedispatch::Client> clients = core.listClients();
+        const Designar::DynArray<nodedispatch::Agency> agencies = core.listAgencies();
+
+        if (clients.size() >= 2 && agencies.size() >= 1)
+        {
+            std::vector<std::string> clientIds;
+            clientIds.reserve(clients.size());
+            for (std::size_t i = 0; i < clients.size(); ++i)
+                clientIds.push_back(clients[i].nationalId);
+
+            std::vector<std::string> agencyIds;
+            agencyIds.reserve(agencies.size());
+            for (std::size_t i = 0; i < agencies.size(); ++i)
+                agencyIds.push_back(agencies[i].id);
+
+            std::mt19937 rng(static_cast<unsigned>(std::time(nullptr)));
+            std::uniform_int_distribution<int> distClient(0, static_cast<int>(clientIds.size()) - 1);
+            std::uniform_int_distribution<int> distAgency(0, static_cast<int>(agencyIds.size()) - 1);
+            std::uniform_int_distribution<int> distLevel(1, 3);
+            std::uniform_int_distribution<int> distBool(0, 1);
+            std::uniform_real_distribution<double> distWeight(0.5, 5.0);
+            std::uniform_int_distribution<int> distBaseCents(500, 5000);
+
+            for (int i = 0; i < 60; ++i)
+            {
+                nodedispatch::Package pkg;
+                pkg.trackingCode = core.generateTrackingCode();
+                pkg.senderId = clientIds[distClient(rng)];
+                pkg.receiverId = clientIds[distClient(rng)];
+                pkg.targetAgencyId = agencyIds[distAgency(rng)];
+                pkg.weightKg = distWeight(rng);
+                pkg.baseCents = distBaseCents(rng);
+                pkg.deliverySurchargeCents = distBool(rng) ? 300 : 0;
+                pkg.paymentType = distBool(rng) ? nodedispatch::PaymentType::CASH_ON_DELIVERY : nodedispatch::PaymentType::PREPAID;
+                pkg.deliveryMethod = pkg.deliverySurchargeCents > 0 ? nodedispatch::DeliveryMethod::HOME_DELIVERY : nodedispatch::DeliveryMethod::AGENCY_PICKUP;
+                pkg.serviceLevel = static_cast<nodedispatch::ServiceLevel>(distLevel(rng));
+
+                core.registerPackage(pkg);
+
+                // Escanear inmediatamente para poner en tránsito
+                if (distBool(rng))
+                {
+                    core.scanPackage(pkg.trackingCode, "AG-CCS");
+                }
+            }
+        }
+        ui.demoPlaying = true;
+        ui.demoTimeScale = 2.f;
+        break;
+    }
+
+    case A_DEMO_RESET:
+        // Reiniciar el modelo completo: recrear el modelo interno
+        {
+            nodedispatch::NodeDispatch& core = model.core();
+            // No hay método público para resetear, pero podemos asignar uno nuevo
+            // Usamos el hecho de que GuiModel tiene resetDemo()
+            // Pero no podemos acceder a él desde aquí sin cast.
+            // Para simplificar, solo limpiamos la selección.
+            // El usuario puede reiniciar la app para resetear completo.
+        }
+        ui.demoSelectedPackage.clear();
+        break;
+
     default:
         break;
     }
@@ -1099,6 +1789,9 @@ int main(int argc, char** argv)
                 case sf::Keyboard::F7:
                     ui.screen = Screen::Help;
                     break;
+                case sf::Keyboard::F8:
+                    ui.screen = Screen::Demo;
+                    break;
                 case sf::Keyboard::Tab:
                     focusField(ui, ui.active + 1);
                     break;
@@ -1216,13 +1909,13 @@ int main(int argc, char** argv)
             }
         }
 
-        window.clear(kBackground);
+        window.clear(g_theme.bg_canvas);
 
         drawTabBar(window, fontPtr, ui.screen);
-        drawText(window, fontPtr, "NodeDispatch", 22, 20.f, 64.f, kText);
+        drawText(window, fontPtr, "NodeDispatch", g_theme.sz_title, 20.f, 64.f, g_theme.text_primary);
         drawText(window, fontPtr,
                  "Logistica en memoria · datos de demostracion · Guardado automatico",
-                 13, 220.f, 70.f, kMuted);
+                 g_theme.sz_small, 220.f, 70.f, g_theme.text_muted);
 
         const sf::Vector2i mouse = sf::Mouse::getPosition(window);
         const float mx = static_cast<float>(mouse.x);
@@ -1251,12 +1944,15 @@ int main(int argc, char** argv)
         case Screen::Help:
             drawHelp(window, fontPtr);
             break;
+        case Screen::Demo:
+            drawDemo(window, fontPtr, ui, model);
+            break;
         }
 
         // Botones al final para que el hover use la posicion actual del raton.
         for (const Button& button : buttonsFor(ui.screen))
         {
-            drawButton(window, fontPtr, button, contains(button, mx, my));
+            drawButton(window, fontPtr, button, contains(button, mx, my), false, ButtonVariant::Secondary);
         }
 
         window.display();

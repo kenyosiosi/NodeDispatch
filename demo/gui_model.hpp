@@ -13,8 +13,11 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <array.hpp>
+
+#include "nodedispatch/types.hpp"
 
 namespace nodedispatch {
 
@@ -126,6 +129,10 @@ public:
     bool save() const;
     bool load();
     void resetDemo();
+
+    // Acceso a la fachada para la capa de presentación (demo/animación).
+    NodeDispatch& core() noexcept { return *app_; }
+    const NodeDispatch& core() const noexcept { return *app_; }
 
     GuiModel(const GuiModel&) = delete;
     GuiModel& operator=(const GuiModel&) = delete;
