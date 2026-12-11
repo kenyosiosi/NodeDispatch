@@ -10,14 +10,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 
 #include <array.hpp>
-
-#include "nodedispatch/types.hpp"
 
 namespace nodedispatch {
 
@@ -129,9 +127,12 @@ public:
     bool save() const;
     bool load();
     void resetDemo();
+    // Anade paquetes aleatorios y pone algunos en transito desde la raiz.
+    // Devuelve las altas aceptadas; el total no pasa de kDemoPackageCap.
+    std::size_t seedRandomPackages(std::size_t count);
 
-    // Acceso a la fachada para la capa de presentación (demo/animación).
-    NodeDispatch& core() noexcept { return *app_; }
+    // Acceso de solo lectura a la fachada para la capa de presentacion
+    // (demo/animacion). Toda mutacion pasa por un metodo del modelo.
     const NodeDispatch& core() const noexcept { return *app_; }
 
     GuiModel(const GuiModel&) = delete;

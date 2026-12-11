@@ -172,6 +172,7 @@ struct Ui {
     bool demoShowReturned = true;
     bool demoShowInTransit = true;
     std::string demoSelectedPackage;
+    std::string demoMsg;
     float demoLastTime = 0.f;
 };
 
@@ -1337,8 +1338,8 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
               "lo deja en reparto y Entregar falla hasta Marcar pagado.  8. F5 "
               "Rastrear: revisa la linea de tiempo.  9. F6 Reportes: ingresos y "
               "totales.  10. F8 Demo: Play/Pause, Paso, velocidad y filtros; "
-              "Carga demo registra 60 paquetes y los pone en transito; Limpiar "
-              "vuelve a la semilla.");
+              "Carga demo anade hasta 60 paquetes al azar (tope 240) y pone "
+              "algunos en transito desde la raiz; Limpiar vuelve a la semilla.");
 
     drawPanel(window, font, 736.f, 96.f, 520.f, 380.f, "Atajos", "");
     const char* keys[12] = {"F1", "F2", "F3", "F4", "F5", "F6",
@@ -1670,7 +1671,13 @@ void drawDemo(sf::RenderWindow& window, const sf::Font* font, Ui& ui, GuiModel& 
         y += 26.f;
     }
 
-    y = 496.f;
+    if (!ui.demoMsg.empty())
+    {
+        drawText(window, font, ui.demoMsg, th.sz_small, 24.f,
+                 kDemoLoadY + 42.f, th.text_muted);
+    }
+
+    y = 512.f;
 
     // Leyenda estados
     drawText(window, font, "Estados", th.sz_h1, 24.f, y, th.text_primary);
@@ -2121,53 +2128,14 @@ void handleAction(int action, Ui& ui, GuiModel& model)
 
     case A_DEMO_LOAD:
     {
-        nodedispatch::NodeDispatch& core = model.core();
-        const Designar::DynArray<nodedispatch::Client> clients = core.listClients();
-        const Designar::DynArray<nodedispatch::Agency> agencies = core.listAgencies();
-
-        if (clients.size() >= 2 && agencies.size() >= 1)
+        const std::size_t added = model.seedRandomPackages(60);
+        if (added == 0)
         {
-            std::vector<std::string> clientIds;
-            clientIds.reserve(clients.size());
-            for (std::size_t i = 0; i < clients.size(); ++i)
-                clientIds.push_back(clients[i].nationalId);
-
-            std::vector<std::string> agencyIds;
-            agencyIds.reserve(agencies.size());
-            for (std::size_t i = 0; i < agencies.size(); ++i)
-                agencyIds.push_back(agencies[i].id);
-
-            std::mt19937 rng(static_cast<unsigned>(std::time(nullptr)));
-            std::uniform_int_distribution<int> distClient(0, static_cast<int>(clientIds.size()) - 1);
-            std::uniform_int_distribution<int> distAgency(0, static_cast<int>(agencyIds.size()) - 1);
-            std::uniform_int_distribution<int> distLevel(1, 3);
-            std::uniform_int_distribution<int> distBool(0, 1);
-            std::uniform_real_distribution<double> distWeight(0.5, 5.0);
-            std::uniform_int_distribution<int> distBaseCents(500, 5000);
-
-            for (int i = 0; i < 60; ++i)
-            {
-                nodedispatch::Package pkg;
-                pkg.trackingCode = core.generateTrackingCode();
-                pkg.senderId = clientIds[distClient(rng)];
-                pkg.receiverId = clientIds[distClient(rng)];
-                pkg.targetAgencyId = agencyIds[distAgency(rng)];
-                pkg.weightKg = distWeight(rng);
-                pkg.baseCents = distBaseCents(rng);
-                pkg.deliverySurchargeCents = distBool(rng) ? 300 : 0;
-                pkg.paymentType = distBool(rng) ? nodedispatch::PaymentType::CASH_ON_DELIVERY : nodedispatch::PaymentType::PREPAID;
-                pkg.deliveryMethod = pkg.deliverySurchargeCents > 0 ? nodedispatch::DeliveryMethod::HOME_DELIVERY : nodedispatch::DeliveryMethod::AGENCY_PICKUP;
-                pkg.serviceLevel = static_cast<nodedispatch::ServiceLevel>(distLevel(rng));
-
-                core.registerPackage(pkg);
-
-                // Escanear inmediatamente para poner en tránsito
-                if (distBool(rng))
-                {
-                    core.scanPackage(pkg.trackingCode, "AG-CCS");
-                }
-            }
+            ui.demoMsg = "Tope de 240 paquetes alcanzado";
+            break;
         }
+
+        ui.demoMsg = "+" + std::to_string(added) + " paquetes";
         ui.demoPlaying = true;
         ui.demoTimeScale = 2.f;
         break;
@@ -2178,6 +2146,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
         ui.demoPlaying = true;
         ui.demoTimeScale = 1.f;
         ui.demoSelectedPackage.clear();
+        ui.demoMsg.clear();
         ui.regMsg.clear();
         ui.cliMsg.clear();
         ui.agMsg.clear();
