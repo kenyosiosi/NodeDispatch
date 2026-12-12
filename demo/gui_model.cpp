@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <locale>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -28,6 +29,9 @@ namespace nodedispatch {
 namespace {
 
 const char* kSnapshotPath = "nodedispatch.dat";
+
+// Tope de paquetes de demo: con mas, la animacion deja de ser legible.
+constexpr std::size_t kDemoPackageCap = 240;
 
 const char* statusName(PackageStatus status) noexcept
 {
@@ -242,6 +246,80 @@ void GuiModel::seed()
     cash.serviceLevel = ServiceLevel::PRIORITY;
     cash.status = PackageStatus::AT_LOCAL_AGENCY;
     app_->registerPackage(cash);
+}
+
+std::size_t GuiModel::seedRandomPackages(std::size_t count)
+{
+    const Designar::DynArray<Client> clients = app_->listClients();
+    // levelOrder: el primer elemento es la raiz, origen del primer escaneo.
+    const Designar::DynArray<Agency> agencies = app_->listAgencies();
+
+    if (clients.size() < 2 || agencies.is_empty())
+    {
+        return 0;
+    }
+
+    const std::size_t current = app_->allPackages().size();
+    if (current >= kDemoPackageCap)
+    {
+        return 0;
+    }
+    count = std::min(count, kDemoPackageCap - current);
+
+    const std::string originId = agencies[0].id;
+
+    // Una sola semilla por proceso: dos pulsaciones seguidas no repiten la
+    // misma secuencia de decisiones.
+    static std::mt19937 rng(static_cast<unsigned>(std::time(nullptr)));
+    std::uniform_int_distribution<int> distClient(
+        0, static_cast<int>(clients.size()) - 1);
+    std::uniform_int_distribution<int> distAgency(
+        0, static_cast<int>(agencies.size()) - 1);
+    std::uniform_int_distribution<int> distLevel(1, 3);
+    std::uniform_int_distribution<int> distBool(0, 1);
+    std::uniform_int_distribution<int> distWeightGrams(500, 5000);
+    std::uniform_int_distribution<int> distBaseCents(500, 5000);
+
+    std::size_t added = 0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        Package package;
+        package.trackingCode = app_->generateTrackingCode();
+        package.senderId = clients[distClient(rng)].nationalId;
+        package.receiverId = clients[distClient(rng)].nationalId;
+        package.targetAgencyId = agencies[distAgency(rng)].id;
+        package.weightKg = distWeightGrams(rng) / 1000.0; // gramos a kg
+        package.baseCents = distBaseCents(rng);
+        package.deliverySurchargeCents = distBool(rng) ? 300 : 0;
+        package.paymentType = distBool(rng) ? PaymentType::CASH_ON_DELIVERY
+                                            : PaymentType::PREPAID;
+        package.deliveryMethod = package.deliverySurchargeCents > 0
+                                     ? DeliveryMethod::HOME_DELIVERY
+                                     : DeliveryMethod::AGENCY_PICKUP;
+        package.serviceLevel = static_cast<ServiceLevel>(distLevel(rng));
+
+        if (!app_->registerPackage(package))
+        {
+            continue; // un alta rechazada no se cuenta
+        }
+
+        ++added;
+
+        if (i % 3 == 0)
+        {
+            // Un tercio del lote nace en su agencia destino para que Despachar
+            // tenga material sin esperar a los escaneos.
+            app_->scanPackage(package.trackingCode, originId);
+            app_->updatePackageStatus(package.trackingCode,
+                                      PackageStatus::AT_LOCAL_AGENCY);
+        }
+        else if (distBool(rng))
+        {
+            app_->scanPackage(package.trackingCode, originId);
+        }
+    }
+
+    return added;
 }
 
 // --- Clientes ---------------------------------------------------------------

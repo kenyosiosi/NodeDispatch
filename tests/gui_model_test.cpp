@@ -8,6 +8,7 @@
 
 using nodedispatch::GuiAction;
 using nodedispatch::GuiModel;
+using nodedispatch::PackageRow;
 
 TEST_CASE("gui_model arbol usa la fachada (S4.1)")
 {
@@ -205,6 +206,32 @@ TEST_CASE("gui_model reinicia la demo (S4.1)")
     CHECK(model.clients().size() == 3);
     CHECK(model.packages().size() == 2);
     CHECK(model.track("ND-TEST-008").find("No existe") != std::string::npos);
+}
+
+TEST_CASE("gui_model carga demo respeta el tope y cuenta las altas (S4.1)")
+{
+    GuiModel model;
+    REQUIRE(model.packages().size() == 2); // solo la semilla
+
+    CHECK(model.seedRandomPackages(60) == 60);
+    CHECK(model.seedRandomPackages(60) == 60);
+    CHECK(model.seedRandomPackages(60) == 60);
+    // 240 en total: la cuarta pulsacion se recorta y la quinta no anade nada.
+    CHECK(model.seedRandomPackages(60) == 58);
+    CHECK(model.seedRandomPackages(60) == 0);
+    CHECK(model.packages().size() == 240);
+
+    // Un tercio del lote nace en agencia: Despachar tiene material.
+    std::size_t inAgency = 0;
+    const Designar::DynArray<PackageRow> rows = model.packages();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        if (rows[i].status == "En agencia")
+        {
+            ++inAgency;
+        }
+    }
+    CHECK(inAgency >= 20);
 }
 
 TEST_CASE("gui_model rastrear un codigo desconocido no lanza (S4.1)")
