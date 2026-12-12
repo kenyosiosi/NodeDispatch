@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -89,10 +90,15 @@ void logEvent(AuditLog& log, const std::string& trackingCode, PackageStatus stat
 }
 
 // totalCents suma base y recargo en un int64_t: la base no puede acercarse
-// tanto a INT64_MAX que la suma desborde.
-bool moneyFits(std::int64_t baseCents, std::int64_t surchargeCents)
+// tanto a INT64_MAX que la suma desborde. El recargo solo cuenta en domicilio,
+// igual que en totalCents(); cobrarlo en la comprobacion rechazaba paquetes de
+// agencia que nunca lo suman.
+bool moneyFits(std::int64_t baseCents, DeliveryMethod method,
+               std::int64_t surchargeCents)
 {
-    return baseCents <= std::numeric_limits<std::int64_t>::max() - surchargeCents;
+    const std::int64_t charged =
+        method == DeliveryMethod::HOME_DELIVERY ? surchargeCents : 0;
+    return baseCents <= std::numeric_limits<std::int64_t>::max() - charged;
 }
 
 // --- Codec del snapshot ND1 (S4.2) ----------------------------------------
@@ -333,7 +339,8 @@ bool NodeDispatch::registerPackage(const Package& pkg)
     }
 
     // totalCents suma base y recargo: una base pegada a INT64_MAX desborda.
-    if (!moneyFits(package.baseCents, package.deliverySurchargeCents))
+    if (!moneyFits(package.baseCents, package.deliveryMethod,
+                   package.deliverySurchargeCents))
     {
         return false;
     }
@@ -754,7 +761,12 @@ bool NodeDispatch::save(const std::string& path) const
     }
 
     out.close();
-    if (std::rename(tmpPath.c_str(), path.c_str()) != 0)
+
+    // std::rename no reemplaza el destino en Windows; filesystem::rename si, y
+    // sin la version que lanza (la fachada no propaga excepciones).
+    std::error_code renameError;
+    std::filesystem::rename(tmpPath, path, renameError);
+    if (renameError)
     {
         std::remove(tmpPath.c_str());
         return false;
@@ -910,7 +922,8 @@ bool NodeDispatch::load(const std::string& path)
                 !parseInt64(fields[14], package.createdAt) ||
                 !parseInt64(fields[15], package.updatedAt) ||
                 package.baseCents < 0 || package.deliverySurchargeCents < 0 ||
-                !moneyFits(package.baseCents, package.deliverySurchargeCents))
+                !moneyFits(package.baseCents, deliveryMethod,
+                           package.deliverySurchargeCents))
             {
                 return false;
             }
