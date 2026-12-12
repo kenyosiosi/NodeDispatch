@@ -1338,8 +1338,9 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
               "lo deja en reparto y Entregar falla hasta Marcar pagado.  8. F5 "
               "Rastrear: revisa la linea de tiempo.  9. F6 Reportes: ingresos y "
               "totales.  10. F8 Demo: Play/Pause, Paso, velocidad y filtros; "
-              "Carga demo anade hasta 60 paquetes al azar (tope 240) y pone "
-              "algunos en transito desde la raiz; Limpiar vuelve a la semilla.");
+              "Carga demo anade hasta 60 paquetes al azar (tope 240): un tercio "
+              "queda en su agencia destino y el resto va en transito desde la "
+              "raiz; Limpiar vuelve a la semilla.");
 
     drawPanel(window, font, 736.f, 96.f, 520.f, 380.f, "Atajos", "");
     const char* keys[12] = {"F1", "F2", "F3", "F4", "F5", "F6",

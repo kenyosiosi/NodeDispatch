@@ -268,7 +268,9 @@ std::size_t GuiModel::seedRandomPackages(std::size_t count)
 
     const std::string originId = agencies[0].id;
 
-    std::mt19937 rng(static_cast<unsigned>(std::time(nullptr)));
+    // Una sola semilla por proceso: dos pulsaciones seguidas no repiten la
+    // misma secuencia de decisiones.
+    static std::mt19937 rng(static_cast<unsigned>(std::time(nullptr)));
     std::uniform_int_distribution<int> distClient(
         0, static_cast<int>(clients.size()) - 1);
     std::uniform_int_distribution<int> distAgency(
@@ -303,7 +305,15 @@ std::size_t GuiModel::seedRandomPackages(std::size_t count)
 
         ++added;
 
-        if (distBool(rng))
+        if (i % 3 == 0)
+        {
+            // Un tercio del lote nace en su agencia destino para que Despachar
+            // tenga material sin esperar a los escaneos.
+            app_->scanPackage(package.trackingCode, originId);
+            app_->updatePackageStatus(package.trackingCode,
+                                      PackageStatus::AT_LOCAL_AGENCY);
+        }
+        else if (distBool(rng))
         {
             app_->scanPackage(package.trackingCode, originId);
         }
