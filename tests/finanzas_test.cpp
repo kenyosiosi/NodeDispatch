@@ -6,6 +6,7 @@
 // orquestacion completa, no solo la formula.
 // -----------------------------------------------------------------------------
 
+#include <limits>
 #include <string>
 
 #include <doctest/doctest.h>
@@ -113,6 +114,27 @@ TEST_CASE("un pago fallido deja el paquete elegible para devolucion (S3.6)")
 
     // Y el ingreso no lo cuenta: nunca se cobro.
     CHECK(f.app.totalRevenueCents() == 0);
+}
+
+TEST_CASE("el limite de desborde solo cuenta el recargo que se cobra (S3.6)")
+{
+    Fixture f;
+
+    const std::int64_t casiMax = std::numeric_limits<std::int64_t>::max() - 100;
+
+    // Retiro en agencia: totalCents() no suma el recargo, asi que la base cabe.
+    Package retiro =
+        paquete("ND-CABE", DeliveryMethod::AGENCY_PICKUP, PaymentType::PREPAID);
+    retiro.baseCents = casiMax;
+    retiro.deliverySurchargeCents = 1000;
+    CHECK(f.app.registerPackage(retiro));
+
+    // Domicilio: ahora si se suma y desborda.
+    Package domicilio =
+        paquete("ND-DESBORDA", DeliveryMethod::HOME_DELIVERY, PaymentType::PREPAID);
+    domicilio.baseCents = casiMax;
+    domicilio.deliverySurchargeCents = 1000;
+    CHECK_FALSE(f.app.registerPackage(domicilio));
 }
 
 } // TEST_SUITE
