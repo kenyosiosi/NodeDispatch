@@ -428,6 +428,11 @@ std::string GuiModel::generateTrackingCode()
     return app_->generateTrackingCode();
 }
 
+std::string GuiModel::peekTrackingCode()
+{
+    return app_->peekTrackingCode();
+}
+
 std::string GuiModel::registerPackage(const std::string& trackingCode,
                                       const std::string& agencyId,
                                       const std::string& senderId,

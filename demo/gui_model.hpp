@@ -103,6 +103,10 @@ public:
     // Codigo libre del formato ND-AAAAMMDD-NNNNNN (usa generador del nucleo).
     std::string generateTrackingCode();
 
+    // Proximo codigo libre sin consumirlo (la GUI lo muestra y solo avanza al
+    // registrar).
+    std::string peekTrackingCode();
+
     Designar::DynArray<PackageRow> packages() const;
 
     // Escaneo fisico en una sede.

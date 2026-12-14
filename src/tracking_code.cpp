@@ -87,4 +87,23 @@ OperationResult TrackingCodeGenerator::next(std::int64_t unixSeconds,
     return OperationResult::OK;
 }
 
+OperationResult TrackingCodeGenerator::peek(std::int64_t unixSeconds,
+                                             std::string& out) const
+{
+    if (unixSeconds < 0)
+    {
+        return OperationResult::INVALID_INPUT;
+    }
+
+    const std::int64_t currentDay = unixSeconds / kSecondsPerDay;
+    const std::uint64_t sequence = currentDay == day_ ? sequence_ : 0;
+    if (sequence >= kMaxTrackingSequence)
+    {
+        return OperationResult::INVALID_STATE;
+    }
+
+    out = formatTrackingCode(unixSeconds, sequence + 1);
+    return OperationResult::OK;
+}
+
 } // namespace nodedispatch

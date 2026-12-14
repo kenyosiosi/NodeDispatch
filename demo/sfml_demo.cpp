@@ -1500,7 +1500,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     switch (action)
     {
     case A_REG_GENERATE:
-        ui.reg[0].value = model.generateTrackingCode();
+        ui.reg[0].value = model.peekTrackingCode();
         if (ui.reg[0].value.empty())
         {
             ui.regMsg = "ERROR: no hay codigos libres";

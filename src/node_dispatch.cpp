@@ -1063,4 +1063,25 @@ std::string NodeDispatch::generateTrackingCode()
     return code;
 }
 
+std::string NodeDispatch::peekTrackingCode()
+{
+    const std::int64_t now = nowSeconds();
+    std::string code;
+
+    while (true)
+    {
+        if (codes_.peek(now, code) != OperationResult::OK)
+        {
+            return std::string();
+        }
+        if (!packages_.contains(code))
+        {
+            return code;
+        }
+        // Codigo ya registrado (p. ej. tras load()): el generador no lo
+        // conoce, se consume para no volver a ofrecerlo.
+        (void)codes_.next(now, code);
+    }
+}
+
 } // namespace nodedispatch

@@ -171,6 +171,52 @@ TEST_CASE("gui_model genera codigos libres (S4.1)")
     CHECK(other != code);
 }
 
+TEST_CASE("gui_model peekTrackingCode es idempotente (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    CHECK(first.rfind("ND-", 0) == 0);
+    CHECK(model.peekTrackingCode() == first);
+}
+
+TEST_CASE("gui_model peekTrackingCode avanza solo al registrar (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(first, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    const std::string next = model.peekTrackingCode();
+    CHECK(next != first);
+    // Mismo dia y secuencia siguiente: ...000001 -> ...000002.
+    CHECK(next.substr(0, next.size() - 6) == first.substr(0, first.size() - 6));
+    CHECK(std::stoi(next.substr(next.size() - 6)) ==
+          std::stoi(first.substr(first.size() - 6)) + 1);
+}
+
+TEST_CASE("gui_model peekTrackingCode salta los codigos ocupados (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(first, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    // El segundo se registra a mano: el generador aun no lo ha consumido.
+    const std::string second = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(second, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    const std::string third = model.peekTrackingCode();
+    CHECK(third != second);
+    CHECK(third.substr(0, third.size() - 6) ==
+          second.substr(0, second.size() - 6));
+    CHECK(std::stoi(third.substr(third.size() - 6)) ==
+          std::stoi(second.substr(second.size() - 6)) + 1);
+}
+
 TEST_CASE("gui_model reportes cuadran (S4.1)")
 {
     GuiModel model;
