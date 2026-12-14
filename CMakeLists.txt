@@ -37,11 +37,11 @@ FetchContent_Declare(Designar
 FetchContent_MakeAvailable(Designar)
 
 # -----------------------------------------------------------------------------
-# SFML opcional (S3.10): esqueleto de presentacion para la demo.
-# OFF por defecto: el nucleo no depende de SFML y el CI no lo requiere.
-# Si se activa, se descarga la version fijada igual que DeSiGNAR.
+# SFML (S3.10): interfaz grafica, entregable del proyecto.
+# ON por defecto: la GUI es el producto; el nucleo sigue sin depender de SFML.
+# Con OFF solo se compilan nucleo, tests y CLI.
 # -----------------------------------------------------------------------------
-option(BUILD_SFML "Construir demo SFML (opcional)" OFF)
+option(BUILD_SFML "Construir la GUI SFML" ON)
 
 if(BUILD_SFML)
     message(STATUS "SFML habilitado: descargando version fijada...")

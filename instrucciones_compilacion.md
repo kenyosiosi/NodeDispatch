@@ -238,8 +238,8 @@ profesor pregunta cómo se ejecutan las pruebas.
 
 ## 9. Sobre `BUILD_SFML`
 
-Hoy la opción `BUILD_SFML` está **desactivada por defecto** en `CMakeLists.txt`
-para no exigir SFML en cualquier build. Por eso todos los comandos de esta guía
-pasan `-DBUILD_SFML=ON` de forma explícita. Si en el futuro el valor por
-defecto cambia a `ON`, el flag se puede omitir; con `OFF` solo se compilan el
-núcleo y la CLI, no la GUI.
+La opción `BUILD_SFML` está **activada por defecto** (v1.1.0):
+`cmake -S . -B build && cmake --build build` compila núcleo, tests y GUI. Los
+comandos de esta guía pasan `-DBUILD_SFML=ON` de forma explícita (redundante,
+pero funciona). Con `-DBUILD_SFML=OFF` solo se compilan el núcleo, los tests y
+la CLI, no la GUI.
