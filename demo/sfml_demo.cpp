@@ -22,6 +22,9 @@
     #include <unistd.h>      // readlink
     #include <limits.h>      // PATH_MAX
 #elif defined(_WIN32)
+    #ifndef NOMINMAX
+    #define NOMINMAX         // windows.h define min/max y rompe std::max
+    #endif
     #include <windows.h>     // GetModuleFileNameW, WideCharToMultiByte
     #include <limits.h>      // MAX_PATH
 #elif defined(__APPLE__)
