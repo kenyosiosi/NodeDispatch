@@ -223,8 +223,8 @@ if(BUILD_SFML)
         sfml-graphics sfml-window sfml-system)
 
     # El runtime de C++ viaja en el binario: el ZIP no exige la libstdc++ de
-    # GCC 13 en la distro del cliente.
-    if(NOT MSVC)
+    # GCC 13 en la distro del cliente. Solo GCC: clang rechaza -static-libgcc.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_link_options(nodedispatch_gui PRIVATE
             -static-libstdc++ -static-libgcc)
     endif()

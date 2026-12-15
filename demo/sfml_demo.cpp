@@ -25,6 +25,9 @@
     #ifndef NOMINMAX
     #define NOMINMAX         // windows.h define min/max y rompe std::max
     #endif
+    #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN  // nb30.h (via windows.h) define REGISTERED y DUPLICATE
+    #endif
     #include <windows.h>     // GetModuleFileNameW, WideCharToMultiByte
     #include <limits.h>      // MAX_PATH
 #elif defined(__APPLE__)
