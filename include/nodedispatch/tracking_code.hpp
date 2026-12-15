@@ -44,6 +44,10 @@ public:
     // 999999 codigos.
     OperationResult next(std::int64_t unixSeconds, std::string& out);
 
+    // Igual que next() pero sin consumir nada: devuelve el codigo que next()
+    // emitiria, sin tocar day_ ni sequence_.
+    OperationResult peek(std::int64_t unixSeconds, std::string& out) const;
+
     std::uint64_t sequence() const
     {
         return sequence_;

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(NodeDispatch
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Core Engine de Logistica y Distribucion de Paquetes"
     LANGUAGES CXX)
 
@@ -37,11 +37,11 @@ FetchContent_Declare(Designar
 FetchContent_MakeAvailable(Designar)
 
 # -----------------------------------------------------------------------------
-# SFML opcional (S3.10): esqueleto de presentacion para la demo.
-# OFF por defecto: el nucleo no depende de SFML y el CI no lo requiere.
-# Si se activa, se descarga la version fijada igual que DeSiGNAR.
+# SFML (S3.10): interfaz grafica, entregable del proyecto.
+# ON por defecto: la GUI es el producto; el nucleo sigue sin depender de SFML.
+# Con OFF solo se compilan nucleo, tests y CLI.
 # -----------------------------------------------------------------------------
-option(BUILD_SFML "Construir demo SFML (opcional)" OFF)
+option(BUILD_SFML "Construir la GUI SFML" ON)
 
 if(BUILD_SFML)
     message(STATUS "SFML habilitado: descargando version fijada...")
@@ -52,6 +52,13 @@ if(BUILD_SFML)
     set(SFML_BUILD_EXAMPLES     OFF CACHE BOOL "" FORCE)
     set(SFML_BUILD_DOC          OFF CACHE BOOL "" FORCE)
     set(SFML_INSTALL_PKGCONFIG  OFF CACHE BOOL "" FORCE)
+
+    # DeSiGNAR expone _ITERATOR_DEBUG_LEVEL=0 en su interfaz INTERFACE y lo
+    # propaga a todo el proyecto. SFML debe compilarse con el mismo valor o el
+    # enlace Debug en MSVC falla con LNK2038 (SFML se anade despues y hereda).
+    if(MSVC)
+        add_compile_definitions(_ITERATOR_DEBUG_LEVEL=0)
+    endif()
 
     FetchContent_Declare(sfml
         GIT_REPOSITORY https://github.com/SFML/SFML.git
@@ -223,8 +230,8 @@ if(BUILD_SFML)
         sfml-graphics sfml-window sfml-system)
 
     # El runtime de C++ viaja en el binario: el ZIP no exige la libstdc++ de
-    # GCC 13 en la distro del cliente.
-    if(NOT MSVC)
+    # GCC 13 en la distro del cliente. Solo GCC: clang rechaza -static-libgcc.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_link_options(nodedispatch_gui PRIVATE
             -static-libstdc++ -static-libgcc)
     endif()

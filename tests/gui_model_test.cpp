@@ -145,16 +145,16 @@ TEST_CASE("gui_model despacho respeta prioridad y la regla COD (S4.1)")
     GuiModel model;
 
     // La semilla deja un EXPRESS prepago y un COD PRIORITY en AG-CCS-CH.
-    CHECK(model.dispatch("AG-CCS-CH").find("ND-2026000001 entregado") !=
+    CHECK(model.dispatch("AG-CCS-CH").find("ND-20260101-000001 entregado") !=
           std::string::npos);
-    CHECK(model.dispatch("AG-CCS-CH").find("ND-2026000002 salio a reparto") !=
+    CHECK(model.dispatch("AG-CCS-CH").find("ND-20260101-000002 salio a reparto") !=
           std::string::npos);
 
     // El COD no se entrega sin cobrar; se cobra y entonces si.
-    CHECK(model.operate("ND-2026000002", GuiAction::DELIVER).find(
+    CHECK(model.operate("ND-20260101-000002", GuiAction::DELIVER).find(
               "cobro destino sin pagar") != std::string::npos);
-    CHECK(model.operate("ND-2026000002", GuiAction::MARK_PAID).find("OK") == 0);
-    CHECK(model.operate("ND-2026000002", GuiAction::DELIVER).find("OK") == 0);
+    CHECK(model.operate("ND-20260101-000002", GuiAction::MARK_PAID).find("OK") == 0);
+    CHECK(model.operate("ND-20260101-000002", GuiAction::DELIVER).find("OK") == 0);
 
     CHECK(model.dispatch("AG-CCS-CH").find("no hay paquetes") !=
           std::string::npos);
@@ -169,6 +169,52 @@ TEST_CASE("gui_model genera codigos libres (S4.1)")
 
     const std::string other = model.generateTrackingCode();
     CHECK(other != code);
+}
+
+TEST_CASE("gui_model peekTrackingCode es idempotente (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    CHECK(first.rfind("ND-", 0) == 0);
+    CHECK(model.peekTrackingCode() == first);
+}
+
+TEST_CASE("gui_model peekTrackingCode avanza solo al registrar (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(first, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    const std::string next = model.peekTrackingCode();
+    CHECK(next != first);
+    // Mismo dia y secuencia siguiente: ...000001 -> ...000002.
+    CHECK(next.substr(0, next.size() - 6) == first.substr(0, first.size() - 6));
+    CHECK(std::stoi(next.substr(next.size() - 6)) ==
+          std::stoi(first.substr(first.size() - 6)) + 1);
+}
+
+TEST_CASE("gui_model peekTrackingCode salta los codigos ocupados (S4.1)")
+{
+    GuiModel model;
+    const std::string first = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(first, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    // El segundo se registra a mano: el generador aun no lo ha consumido.
+    const std::string second = model.peekTrackingCode();
+    REQUIRE(model.registerPackage(second, "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                                  false, false, 1)
+                .rfind("OK", 0) == 0);
+
+    const std::string third = model.peekTrackingCode();
+    CHECK(third != second);
+    CHECK(third.substr(0, third.size() - 6) ==
+          second.substr(0, second.size() - 6));
+    CHECK(std::stoi(third.substr(third.size() - 6)) ==
+          std::stoi(second.substr(second.size() - 6)) + 1);
 }
 
 TEST_CASE("gui_model reportes cuadran (S4.1)")
@@ -195,43 +241,64 @@ TEST_CASE("gui_model reportes cuadran (S4.1)")
     CHECK(agencies.find("2 paquetes") != std::string::npos);
 }
 
-TEST_CASE("gui_model reinicia la demo (S4.1)")
+TEST_CASE("gui_model reinicia la semilla (S4.1)")
 {
     GuiModel model;
     model.registerPackage("ND-TEST-008", "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
                           false, false, 1);
     CHECK(model.packages().size() == 3);
 
-    model.resetDemo();
+    model.resetSeed();
     CHECK(model.clients().size() == 3);
     CHECK(model.packages().size() == 2);
     CHECK(model.track("ND-TEST-008").find("No existe") != std::string::npos);
 }
 
-TEST_CASE("gui_model carga demo respeta el tope y cuenta las altas (S4.1)")
+TEST_CASE("gui_model resetSeed vuelve a la semilla exacta (S4.1)")
 {
     GuiModel model;
-    REQUIRE(model.packages().size() == 2); // solo la semilla
+    // Estado inicial: 5 agencias, 3 clientes, 2 paquetes
+    CHECK(model.agencies().size() == 5);
+    CHECK(model.clients().size() == 3);
+    CHECK(model.packages().size() == 2);
 
-    CHECK(model.seedRandomPackages(60) == 60);
-    CHECK(model.seedRandomPackages(60) == 60);
-    CHECK(model.seedRandomPackages(60) == 60);
-    // 240 en total: la cuarta pulsacion se recorta y la quinta no anade nada.
-    CHECK(model.seedRandomPackages(60) == 58);
-    CHECK(model.seedRandomPackages(60) == 0);
-    CHECK(model.packages().size() == 240);
+    // Modificar el estado
+    model.registerPackage("ND-TEST-001", "AG-CCS-CH", "V-1", "V-2", 1.0, 1000,
+                          false, false, 1);
+    model.registerPackage("ND-TEST-002", "AG-CCS", "V-1", "V-3", 2.0, 2000,
+                          true, true, 2);
+    CHECK(model.packages().size() == 4);
+    CHECK(model.clients().size() == 3); // clientes no cambian
+    CHECK(model.agencies().size() == 5); // agencias no cambian
 
-    // Un tercio del lote nace en agencia: Despachar tiene material.
-    std::size_t inAgency = 0;
-    const Designar::DynArray<PackageRow> rows = model.packages();
-    for (std::size_t i = 0; i < rows.size(); ++i)
+    // Reset a semilla
+    model.resetSeed();
+
+    // Verificar estado semilla exacto
+    CHECK(model.agencies().size() == 5);
+    CHECK(model.clients().size() == 3);
+    CHECK(model.packages().size() == 2);
+
+    // Verificar códigos y estados deterministas de la semilla
+    const auto pkgs = model.packages();
+    bool found1 = false, found2 = false;
+    for (std::size_t i = 0; i < pkgs.size(); ++i)
     {
-        if (rows[i].status == "En agencia")
+        if (pkgs[i].code == "ND-20260101-000001")
         {
-            ++inAgency;
+            CHECK(pkgs[i].status == "En agencia");
+            CHECK(pkgs[i].payment == "Pagado");
+            found1 = true;
+        }
+        else if (pkgs[i].code == "ND-20260101-000002")
+        {
+            CHECK(pkgs[i].status == "En agencia");
+            CHECK(pkgs[i].payment == "Pago pendiente");
+            found2 = true;
         }
     }
-    CHECK(inAgency >= 20);
+    CHECK(found1);
+    CHECK(found2);
 }
 
 TEST_CASE("gui_model rastrear un codigo desconocido no lanza (S4.1)")

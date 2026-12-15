@@ -103,6 +103,10 @@ public:
     // Codigo libre del formato ND-AAAAMMDD-NNNNNN (usa generador del nucleo).
     std::string generateTrackingCode();
 
+    // Proximo codigo libre sin consumirlo (la GUI lo muestra y solo avanza al
+    // registrar).
+    std::string peekTrackingCode();
+
     Designar::DynArray<PackageRow> packages() const;
 
     // Escaneo fisico en una sede.
@@ -126,10 +130,9 @@ public:
     // --- Persistencia -------------------------------------------------------
     bool save() const;
     bool load();
-    void resetDemo();
-    // Anade paquetes aleatorios y pone algunos en transito desde la raiz.
-    // Devuelve las altas aceptadas; el total no pasa de kDemoPackageCap.
-    std::size_t seedRandomPackages(std::size_t count);
+    // Vuelve al estado semilla original (5 agencias, 3 clientes, 2 paquetes).
+    // Descarta cambios no guardados.
+    void resetSeed();
 
     // Acceso de solo lectura a la fachada para la capa de presentacion
     // (demo/animacion). Toda mutacion pasa por un metodo del modelo.

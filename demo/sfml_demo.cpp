@@ -3,9 +3,6 @@
 //
 // Ocho pantallas conectadas a la fachada a traves de GuiModel: registrar,
 // clientes, agencias, operar, rastrear, reportes, ayuda y la demo animada de
-// la B4. Todo se maneja con teclado y raton. La CLI queda como herramienta de
-// pruebas.
-// -----------------------------------------------------------------------------
 
 #include <SFML/Graphics.hpp>
 
@@ -13,12 +10,30 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#if defined(__linux__)
+    #include <unistd.h>      // readlink
+    #include <limits.h>      // PATH_MAX
+#elif defined(_WIN32)
+    #ifndef NOMINMAX
+    #define NOMINMAX         // windows.h define min/max y rompe std::max
+    #endif
+    #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN  // nb30.h (via windows.h) define REGISTERED y DUPLICATE
+    #endif
+    #include <windows.h>     // GetModuleFileNameW, WideCharToMultiByte
+    #include <limits.h>      // MAX_PATH
+#elif defined(__APPLE__)
+    #include <mach-o/dyld.h> // _NSGetExecutablePath
+    #include <limits.h>      // PATH_MAX
+#endif
 
 #include "gui_model.hpp"
 #include "nodedispatch/node_dispatch.hpp"
@@ -81,25 +96,11 @@ struct Theme {
 inline Theme g_theme; // instancia global
 
 constexpr float kWindowW = 1280.f;
-constexpr float kWindowH = 800.f;
 
 // Tablas: la misma caja sirve para dibujar las filas y para clicarlas.
 constexpr float kTableX = 500.f;
 constexpr float kTableRowTop = 148.f;
 constexpr float kTableRowH = 26.f;
-
-// Panel de controles de la demo (F8): dibujo y clic comparten coordenadas.
-constexpr float kDemoTop = 96.f;
-constexpr float kDemoPanelX = 16.f;
-constexpr float kDemoPanelW = 280.f;
-constexpr float kDemoPlayY = 148.f;
-constexpr float kDemoStepY = 192.f;
-constexpr float kDemoSliderX = 24.f;
-constexpr float kDemoSliderY = 260.f;
-constexpr float kDemoSliderW = 248.f;
-constexpr float kDemoFilterY = 312.f;
-constexpr float kDemoFilterStep = 26.f;
-constexpr float kDemoLoadY = 440.f;
 
 enum class Screen {
     Register,
@@ -108,8 +109,7 @@ enum class Screen {
     Operate,
     Track,
     Reports,
-    Help,
-    Demo        // F8 - Animación árbol + despacho (B4)
+    Help
 };
 
 enum Action {
@@ -129,10 +129,6 @@ enum Action {
     A_OP_PAID,
     A_TRACK_GO,
     A_RESET,
-    A_DEMO_PLAY,
-    A_DEMO_STEP,
-    A_DEMO_LOAD,
-    A_DEMO_RESET,
     A_SELECT_CLIENT = 100,
     A_SELECT_AGENCY = 200,
     A_SELECT_PACKAGE = 300
@@ -430,19 +426,15 @@ ButtonVariant variantFor(int action)
     case A_OP_SCAN:
     case A_OP_DELIVER:
     case A_TRACK_GO:
-    case A_DEMO_PLAY:
         return ButtonVariant::Primary;
 
     case A_OP_RETURN:
     case A_OP_CANCEL:
-    case A_DEMO_RESET:
         return ButtonVariant::Danger;
 
     case A_CLI_NEW:
     case A_AG_RENAME:
     case A_OP_PAID:
-    case A_DEMO_LOAD:
-    case A_DEMO_STEP:
     case A_RESET:
         return ButtonVariant::Ghost;
 
@@ -480,6 +472,10 @@ bool actionDisabled(int action, const Ui& ui)
 void drawStatusBadge(sf::RenderWindow& window, const sf::Font* font,
                      float x, float y, const std::string& text, sf::Color color)
 {
+    if (font == nullptr)
+    {
+        return;
+    }
     const Theme& th = g_theme;
     sf::Text tmp;
     tmp.setFont(*font);
@@ -595,7 +591,6 @@ std::vector<Field>* formFor(Ui& ui)
         return &ui.tr;
     case Screen::Reports:
     case Screen::Help:
-    case Screen::Demo:
         break;
     }
     return nullptr;
@@ -669,20 +664,7 @@ std::vector<Button> buttonsFor(Screen screen)
         return {{44.f, 190.f, btnW, btnH, "Rastrear", A_TRACK_GO}};
 
     case Screen::Help:
-        return {{leftX, 676.f, 220.f, btnH, "Reiniciar demo", A_RESET}};
-
-    case Screen::Demo:
-        // Los controles viven en el panel izquierdo; mismas coordenadas que el
-        // dibujo de drawDemo.
-        return {
-            {kDemoSliderX, kDemoPlayY, kDemoPanelW - 16.f, btnH, "Play / Pause",
-             A_DEMO_PLAY},
-            {kDemoSliderX, kDemoStepY, kDemoPanelW - 16.f, btnH, "Paso (frame)",
-             A_DEMO_STEP},
-            {kDemoSliderX, kDemoLoadY, 120.f, btnH, "Carga demo", A_DEMO_LOAD},
-            {kDemoSliderX + 128.f, kDemoLoadY, 120.f, btnH, "Limpiar",
-             A_DEMO_RESET},
-        };
+        return {{leftX, 676.f, 220.f, btnH, "Restablecer datos de ejemplo", A_RESET}};
 
     case Screen::Reports:
         break;
@@ -956,6 +938,10 @@ void drawTimeline(sf::RenderWindow& window, const sf::Font* font, float x,
 void drawKeycap(sf::RenderWindow& window, const sf::Font* font, float x,
                 float y, const std::string& key, const std::string& description)
 {
+    if (font == nullptr)
+    {
+        return;
+    }
     const Theme& th = g_theme;
     sf::Text measure;
     measure.setFont(*font);
@@ -1337,20 +1323,17 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
               "Despachar.  7. Repite con un paquete de cobro destino: Despachar "
               "lo deja en reparto y Entregar falla hasta Marcar pagado.  8. F5 "
               "Rastrear: revisa la linea de tiempo.  9. F6 Reportes: ingresos y "
-              "totales.  10. F8 Demo: Play/Pause, Paso, velocidad y filtros; "
-              "Carga demo anade hasta 60 paquetes al azar (tope 240): un tercio "
-              "queda en su agencia destino y el resto va en transito desde la "
-              "raiz; Limpiar vuelve a la semilla.");
+              "totales.  9. F7 Ayuda: reinicia a los datos de ejemplo.");
 
     drawPanel(window, font, 736.f, 96.f, 520.f, 380.f, "Atajos", "");
-    const char* keys[12] = {"F1", "F2", "F3", "F4", "F5", "F6",
-                            "F7", "F8", "Tab", "Enter", "Esc", "Clic"};
-    const char* descriptions[12] = {
+    const char* keys[11] = {"F1", "F2", "F3", "F4", "F5", "F6",
+                            "F7", "Tab", "Enter", "Esc", "Clic"};
+    const char* descriptions[11] = {
         "Registrar",   "Clientes", "Agencias", "Operar", "Rastrear", "Reportes",
-        "Ayuda",       "Demo",     "Siguiente campo", "Accion principal",
+        "Ayuda",       "Siguiente campo", "Accion principal",
         "Salir guardando", "Elegir pestana, campo, boton o fila"};
     float keyY = 138.f;
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 11; ++i)
     {
         drawKeycap(window, font, 752.f, keyY, keys[i], descriptions[i]);
         keyY += 28.f;
@@ -1363,477 +1346,14 @@ void drawHelp(sf::RenderWindow& window, const sf::Font* font)
 
     drawPanel(window, font, 736.f, 492.f, 520.f, 166.f, "Memoria y guardado",
               "Todo vive en memoria y se guarda solo en nodedispatch.dat.  El "
-              "boton Reiniciar demo vuelve a la semilla original.");
+              "boton Reiniciar semilla vuelve a la semilla original.");
 }
-
-sf::Color packageStatusColor(nodedispatch::PackageStatus status)
-{
-    switch (status)
-    {
-        case nodedispatch::PackageStatus::DELIVERED:   return sf::Color(22, 163, 74);   // #16A34A
-        case nodedispatch::PackageStatus::RETURNED:    return sf::Color(220, 38, 38);   // #DC2626
-        case nodedispatch::PackageStatus::OUT_FOR_DELIVERY: return sf::Color(217, 119, 6); // #D97706
-        case nodedispatch::PackageStatus::IN_TRANSIT:  return sf::Color(37, 99, 235);   // #2563EB
-        case nodedispatch::PackageStatus::AT_LOCAL_AGENCY: return sf::Color(230, 126, 34); // #E67E22
-        default:                         return sf::Color(156, 163, 175); // #9CA3AF
-    }
-}
-
-// ========================================================================
-// Estructuras para animación (en namespace anónimo para evitar STL en GuiModel)
-// ========================================================================
-struct DemoAgencyNode {
-    std::string id;
-    std::string name;
-    std::string parentId;
-    float x = 0.f;
-    float y = 0.f;
-    std::vector<std::string> children;
-    int queueCount = 0;
-    int inventoryCount = 0;
-};
-
-struct DemoDispatchAnim {
-    std::string packageCode;
-    std::string fromAgencyId;
-    std::string toAgencyId;
-    float progress = 0.f;
-    float speed = 1.f;
-    bool pausedAtDestination = false;
-    float pauseTimer = 0.f;
-    nodedispatch::PackageStatus status = nodedispatch::PackageStatus::REGISTERED;
-    nodedispatch::ServiceLevel level = nodedispatch::ServiceLevel::STANDARD;
-};
-
-struct DemoScreenData {
-    std::vector<DemoAgencyNode> tree;
-    std::vector<DemoDispatchAnim> animations;
-    bool playing = true;
-    float timeScale = 1.f;
-    bool showQueue = true;
-    bool showInventory = true;
-    bool showDelivered = true;
-    bool showReturned = true;
-    bool showInTransit = true;
-    std::string selectedPackage;
-};
-
-void drawDemo(sf::RenderWindow& window, const sf::Font* font, Ui& ui, GuiModel& model)
-{
-    const Theme& th = g_theme;
-
-    // ========================================================================
-    // Construir datos desde la fachada (model.core())
-    // ========================================================================
-    const nodedispatch::NodeDispatch& core = model.core();
-    DemoScreenData data;
-
-    // Sincronizar controles UI -> data
-    data.playing = ui.demoPlaying;
-    data.timeScale = ui.demoTimeScale;
-    data.showQueue = ui.demoShowQueue;
-    data.showInventory = ui.demoShowInventory;
-    data.showDelivered = ui.demoShowDelivered;
-    data.showReturned = ui.demoShowReturned;
-    data.showInTransit = ui.demoShowInTransit;
-    data.selectedPackage = ui.demoSelectedPackage;
-
-    // Construir nodos del árbol desde la fachada
-    const Designar::DynArray<nodedispatch::Agency> allAgencies = core.listAgencies();
-    std::unordered_map<std::string, int> idToIndex;
-
-    data.tree.reserve(allAgencies.size());
-    for (std::size_t i = 0; i < allAgencies.size(); ++i)
-    {
-        DemoAgencyNode node;
-        node.id = allAgencies[i].id;
-        node.name = allAgencies[i].name;
-        node.parentId = allAgencies[i].parentId;
-        data.tree.push_back(std::move(node));
-        idToIndex[data.tree.back().id] = static_cast<int>(data.tree.size() - 1);
-    }
-
-    // Contar paquetes por agencia (cola e inventario)
-    const Designar::DynArray<nodedispatch::Package> allPackages = core.allPackages();
-    for (std::size_t i = 0; i < allPackages.size(); ++i)
-    {
-        const nodedispatch::Package& pkg = allPackages[i];
-        auto it = idToIndex.find(pkg.targetAgencyId);
-        if (it != idToIndex.end())
-        {
-            DemoAgencyNode& node = data.tree[it->second];
-            if (pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY)
-                node.queueCount++;
-            else if (pkg.status == nodedispatch::PackageStatus::AT_LOCAL_AGENCY)
-                node.inventoryCount++;
-        }
-    }
-
-    // Layout simple del árbol (horizontal por nivel)
-    const float hGap = 180.f;
-    const float vGap = 110.f;
-    const float startX = 200.f;
-    const float startY = 70.f;
-
-    // Construir hijos
-    for (auto& node : data.tree)
-    {
-        node.children.clear();
-    }
-    for (const auto& node : data.tree)
-    {
-        if (!node.parentId.empty())
-        {
-            auto pit = idToIndex.find(node.parentId);
-            if (pit != idToIndex.end())
-                data.tree[pit->second].children.push_back(node.id);
-        }
-    }
-
-    // DFS layout
-    std::function<void(const std::string&, float, float, int)> layout =
-        [&](const std::string& id, float x, float y, int depth)
-        {
-            int idx = idToIndex[id];
-            data.tree[idx].x = x;
-            data.tree[idx].y = y;
-
-            float childX = x - (data.tree[idx].children.size() - 1) * hGap / 2.f;
-            for (const std::string& childId : data.tree[idx].children)
-            {
-                layout(childId, childX, y + vGap, depth + 1);
-                childX += hGap;
-            }
-        };
-
-    int rootIndex = 0;
-    for (const auto& node : data.tree)
-    {
-        if (node.parentId.empty())
-        {
-            layout(node.id, startX + static_cast<float>(rootIndex) * 420.f,
-                   startY, 0);
-            ++rootIndex;
-        }
-    }
-
-    // Centrar el bosque en el canvas para no dejar la mitad derecha vacia.
-    if (!data.tree.empty())
-    {
-        float minX = data.tree[0].x;
-        float maxX = data.tree[0].x;
-        float minY = data.tree[0].y;
-        float maxY = data.tree[0].y;
-        for (const auto& node : data.tree)
-        {
-            minX = std::min(minX, node.x);
-            maxX = std::max(maxX, node.x);
-            minY = std::min(minY, node.y);
-            maxY = std::max(maxY, node.y);
-        }
-        const float canvasWidth =
-            kWindowW - (kDemoPanelX + kDemoPanelW + 24.f) - 16.f;
-        const float canvasHeight = kWindowH - kDemoTop - 16.f - 56.f;
-        const float shiftX = canvasWidth * 0.5f - (minX + maxX) * 0.5f;
-        const float shiftY =
-            canvasHeight * 0.5f - (minY + maxY) * 0.5f - 10.f;
-        for (auto& node : data.tree)
-        {
-            node.x += shiftX;
-            node.y += shiftY;
-        }
-    }
-
-    // Animaciones: paquetes en tránsito o en reparto
-    auto levelSpeed = [](nodedispatch::ServiceLevel level) -> float {
-        switch (level)
-        {
-            case nodedispatch::ServiceLevel::EXPRESS_24H: return 2.5f;
-            case nodedispatch::ServiceLevel::PRIORITY:    return 1.5f;
-            default:                                      return 1.0f;
-        }
-    };
-
-    for (std::size_t i = 0; i < allPackages.size(); ++i)
-    {
-        const nodedispatch::Package& pkg = allPackages[i];
-        if (pkg.status == nodedispatch::PackageStatus::IN_TRANSIT ||
-            pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY ||
-            pkg.status == nodedispatch::PackageStatus::AT_LOCAL_AGENCY)
-        {
-            DemoDispatchAnim anim;
-            anim.packageCode = pkg.trackingCode;
-            anim.fromAgencyId = "AG-CCS"; // origen simplificado
-            anim.toAgencyId = pkg.targetAgencyId;
-            anim.progress = (pkg.status == nodedispatch::PackageStatus::IN_TRANSIT) ? 0.3f :
-                            (pkg.status == nodedispatch::PackageStatus::OUT_FOR_DELIVERY) ? 0.8f : 1.0f;
-            anim.speed = levelSpeed(pkg.serviceLevel);
-            anim.status = pkg.status;
-            anim.level = pkg.serviceLevel;
-            data.animations.push_back(std::move(anim));
-        }
-    }
-
-    // ========================================================================
-    // Actualizar animaciones (dt)
-    // ========================================================================
-    static sf::Clock demoClock;
-    float dt = demoClock.restart().asSeconds() * data.timeScale;
-    if (!data.playing)
-    {
-        // "Paso" deja demoLastTime en -1: avanza exactamente un frame.
-        dt = ui.demoLastTime < 0.f ? 1.f / 60.f : 0.f;
-    }
-    ui.demoLastTime = 0.f;
-
-    // Avanzar animaciones
-    for (auto& anim : data.animations)
-    {
-        if (anim.pausedAtDestination)
-        {
-            anim.pauseTimer -= dt;
-            if (anim.pauseTimer <= 0.f)
-            {
-                anim.pausedAtDestination = false;
-                anim.progress = 1.f; // completar
-            }
-        }
-        else if (anim.progress < 1.f)
-        {
-            anim.progress += dt * 0.8f * anim.speed;
-            if (anim.progress >= 1.f)
-            {
-                anim.progress = 1.f;
-                anim.pausedAtDestination = true;
-                anim.pauseTimer = 0.5f; // pausa en destino
-            }
-        }
-    }
-
-    // Limpiar animaciones completadas
-    data.animations.erase(
-        std::remove_if(data.animations.begin(), data.animations.end(),
-            [](const DemoDispatchAnim& a) { return a.progress >= 1.f && !a.pausedAtDestination; }),
-        data.animations.end());
-
-    // Panel izquierdo: fondo, slider, filtros y leyenda. Los botones los dibuja
-    // main con buttonsFor() en estas mismas coordenadas.
-    drawPanel(window, font, kDemoPanelX, kDemoTop, kDemoPanelW,
-              kWindowH - kDemoTop - 16.f, "CONTROLES DEMO", "");
-
-    // Velocidad (slider)
-    drawText(window, font,
-             "Velocidad: " +
-                 std::to_string(static_cast<int>(data.timeScale * 100.f)) + "%",
-             th.sz_body, kDemoSliderX, kDemoSliderY - 26.f, th.text_primary);
-    sf::RectangleShape sliderBg(sf::Vector2f(kDemoSliderW, 6.f));
-    sliderBg.setPosition(kDemoSliderX, kDemoSliderY);
-    sliderBg.setFillColor(th.bg_input);
-    window.draw(sliderBg);
-    const float sliderVal = (data.timeScale - 0.25f) / (4.f - 0.25f);
-    sf::RectangleShape sliderFg(sf::Vector2f(kDemoSliderW * sliderVal, 6.f));
-    sliderFg.setPosition(kDemoSliderX, kDemoSliderY);
-    sliderFg.setFillColor(th.accent_focus);
-    window.draw(sliderFg);
-    sf::CircleShape knob(7.f);
-    knob.setPosition(kDemoSliderX + kDemoSliderW * sliderVal - 7.f,
-                     kDemoSliderY - 4.f);
-    knob.setFillColor(th.accent_focus);
-    knob.setOutlineColor(th.bg_panel);
-    knob.setOutlineThickness(2.f);
-    window.draw(knob);
-
-    // Filtros
-    drawText(window, font, "Filtros", th.sz_h1, 24.f, 280.f, th.text_primary);
-    float y = kDemoFilterY;
-
-    struct FilterOpt { const char* label; bool* var; };
-    FilterOpt filters[] = {
-        {"Cola (OUT_FOR_DELIVERY)", &ui.demoShowQueue},
-        {"Inventario (AT_LOCAL)", &ui.demoShowInventory},
-        {"En transito (IN_TRANSIT)", &ui.demoShowInTransit},
-        {"Entregados (DELIVERED)", &ui.demoShowDelivered},
-        {"Devueltos (RETURNED)", &ui.demoShowReturned},
-    };
-    for (auto& f : filters)
-    {
-        // Checkbox
-        sf::RectangleShape box(sf::Vector2f(18.f, 18.f));
-        box.setPosition(24.f, y);
-        box.setFillColor(*f.var ? th.accent_focus : th.bg_input);
-        box.setOutlineColor(*f.var ? th.accent_focus : th.border_subtle);
-        box.setOutlineThickness(1.5f);
-        window.draw(box);
-        if (*f.var)
-        {
-            drawText(window, font, "\u2713", th.sz_body, 26.f, y - 1.f, th.text_primary, true);
-        }
-        drawText(window, font, f.label, th.sz_body, 52.f, y, th.text_primary);
-        y += 26.f;
-    }
-
-    if (!ui.demoMsg.empty())
-    {
-        drawText(window, font, ui.demoMsg, th.sz_small, 24.f,
-                 kDemoLoadY + 42.f, th.text_muted);
-    }
-
-    y = 512.f;
-
-    // Leyenda estados
-    drawText(window, font, "Estados", th.sz_h1, 24.f, y, th.text_primary);
-    y += 28.f;
-    struct LegendItem { const char* label; sf::Color color; };
-    LegendItem legends[] = {
-        {"Registrado", th.text_muted},
-        {"En transito", th.accent_primary},
-        {"En agencia", th.accent_focus},
-        {"En reparto", th.status_warn},
-        {"Entregado", th.status_ok},
-        {"Devuelto", th.status_danger},
-    };
-    for (auto& l : legends)
-    {
-        sf::CircleShape dot(6.f);
-        dot.setPosition(24.f, y + 2.f);
-        dot.setFillColor(l.color);
-        window.draw(dot);
-        drawText(window, font, l.label, th.sz_body, 40.f, y, th.text_primary);
-        y += 22.f;
-    }
-
-    // Panel derecho: árbol + animaciones
-    float canvasX = kDemoPanelX + kDemoPanelW + 24.f;
-    float canvasY = kDemoTop;
-    float canvasW = kWindowW - canvasX - 16.f;
-    float canvasH = kWindowH - kDemoTop - 16.f;
-
-    // Fondo canvas
-    sf::RectangleShape canvasBg(sf::Vector2f(canvasW, canvasH));
-    canvasBg.setPosition(canvasX, canvasY);
-    canvasBg.setFillColor(th.bg_canvas);
-    canvasBg.setOutlineColor(th.border_subtle);
-    canvasBg.setOutlineThickness(1.f);
-    window.draw(canvasBg);
-
-    // Dibujar aristas (líneas padre-hijo)
-    for (const auto& node : data.tree)
-    {
-        if (!node.parentId.empty())
-        {
-            auto it = std::find_if(data.tree.begin(), data.tree.end(),
-                [&](const DemoAgencyNode& n) { return n.id == node.parentId; });
-            if (it != data.tree.end())
-            {
-                sf::VertexArray line(sf::Lines, 2);
-                line[0].position = sf::Vector2f(canvasX + it->x, canvasY + it->y);
-                line[1].position = sf::Vector2f(canvasX + node.x, canvasY + node.y);
-                line[0].color = th.border_subtle;
-                line[1].color = th.border_subtle;
-                window.draw(line);
-            }
-        }
-    }
-
-    // Dibujar nodos
-    for (const auto& node : data.tree)
-    {
-        float nx = canvasX + node.x;
-        float ny = canvasY + node.y;
-        const float radius = 22.f;
-
-        // Círculo del nodo
-        sf::CircleShape circle(radius);
-        circle.setPosition(nx - radius, ny - radius);
-        circle.setFillColor(th.bg_panel);
-        circle.setOutlineColor(th.accent_focus);
-        circle.setOutlineThickness(2.f);
-        window.draw(circle);
-
-        // Nombre abreviado
-        std::string shortName = node.name;
-        if (shortName.size() > 10) shortName = shortName.substr(0, 8) + "..";
-        drawText(window, font, shortName, th.sz_small, nx, ny - radius - 16.f, th.text_primary, true);
-
-        // Badges cola/inventario
-        if (ui.demoShowQueue && node.queueCount > 0)
-        {
-            drawStatusBadge(window, font, nx - radius, ny + radius + 4.f,
-                           std::to_string(node.queueCount), th.status_warn);
-        }
-        if (ui.demoShowInventory && node.inventoryCount > 0)
-        {
-            float bx = ui.demoShowQueue && node.queueCount > 0 ? nx + radius - 30.f : nx - radius;
-            drawStatusBadge(window, font, bx, ny + radius + 4.f,
-                           std::to_string(node.inventoryCount), th.accent_focus);
-        }
-    }
-
-    // Dibujar paquetes en movimiento. Solo los primeros llevan etiqueta: con
-    // decenas de paquetes los codigos se solapan y no se leen.
-    using AgencyNode = DemoAgencyNode;
-    for (std::size_t index = 0; index < data.animations.size(); ++index)
-    {
-        const DemoDispatchAnim& anim = data.animations[index];
-        auto fromIt = std::find_if(data.tree.begin(), data.tree.end(),
-            [&](const AgencyNode& n) { return n.id == anim.fromAgencyId; });
-        auto toIt = std::find_if(data.tree.begin(), data.tree.end(),
-            [&](const AgencyNode& n) { return n.id == anim.toAgencyId; });
-
-        if (fromIt != data.tree.end() && toIt != data.tree.end())
-        {
-            float fx = canvasX + fromIt->x;
-            float fy = canvasY + fromIt->y;
-            float tx = canvasX + toIt->x;
-            float ty = canvasY + toIt->y;
-
-            // Interpolación con easing (cubic in-out)
-            float t = anim.progress;
-            float eased = t * t * (3.f - 2.f * t);
-            float px = fx + (tx - fx) * eased;
-            float py = fy + (ty - fy) * eased;
-
-            // Color según estado
-            sf::Color pkgColor = packageStatusColor(anim.status);
-
-            // Paquete en movimiento
-            sf::CircleShape pkg(8.f);
-            pkg.setPosition(px - 8.f, py - 8.f);
-            pkg.setFillColor(pkgColor);
-            pkg.setOutlineColor(sf::Color::White);
-            pkg.setOutlineThickness(1.5f);
-            window.draw(pkg);
-
-            if (index == 0)
-            {
-                drawText(window, font, anim.packageCode, th.sz_small, px,
-                         py - 16.f, th.text_primary, true);
-            }
-        }
-    }
-
-    // HUD de metricas al pie del canvas.
-    drawPanel(window, font, canvasX, canvasY + canvasH - 44.f, canvasW, 36.f, "",
-              "");
-    drawText(window, font,
-             "Paquetes en animacion: " +
-                 std::to_string(data.animations.size()),
-             th.sz_body, canvasX + 16.f, canvasY + canvasH - 38.f, th.text_primary);
-    drawText(window, font, "Nodos en arbol: " + std::to_string(data.tree.size()),
-             th.sz_body, canvasX + 300.f, canvasY + canvasH - 38.f, th.text_muted);
-    drawText(window, font, data.playing ? "PLAY" : "PAUSE", th.sz_body,
-             canvasX + canvasW - 100.f, canvasY + canvasH - 38.f,
-             data.playing ? th.status_ok : th.status_warn, true);
-}
-
-// Orden, ancho y origen de las pestanas. Lo usan el dibujo y el clic para que
-// una pestana se vea donde se puede pulsar.
-const Screen kTabScreens[8] = {Screen::Register, Screen::Clients,
+const Screen kTabScreens[7] = {Screen::Register, Screen::Clients,
                                Screen::Agencies, Screen::Operate,
                                Screen::Track,    Screen::Reports,
-                               Screen::Help,     Screen::Demo};
-const char* kScreenTitles[8] = {"Registrar", "Clientes", "Agencias", "Operar",
-                                "Rastrear",  "Reportes", "Ayuda",    "Demo"};
+                               Screen::Help};
+const char* kScreenTitles[7] = {"Registrar", "Clientes", "Agencias", "Operar",
+                                "Rastrear",  "Reportes", "Ayuda"};
 const float kTabFirstX = 16.f;
 const float kTabStep = 118.f;
 const float kTabWidth = 110.f;
@@ -1843,9 +1363,9 @@ const float kTabHeight = 38.f;
 void drawTabBar(sf::RenderWindow& window, const sf::Font* font, Screen active)
 {
     const Theme& th = g_theme;
-    const char* labels[8] = {"F1 Registrar", "F2 Clientes", "F3 Agencias",
+    const char* labels[7] = {"F1 Registrar", "F2 Clientes", "F3 Agencias",
                              "F4 Operar",     "F5 Rastrear", "F6 Reportes",
-                             "F7 Ayuda",      "F8 Demo"};
+                             "F7 Ayuda"};
 
     // Fondo de la barra superior
     sf::RectangleShape barBg(sf::Vector2f(kWindowW - 32.f, kTabHeight + 16.f));
@@ -1855,7 +1375,7 @@ void drawTabBar(sf::RenderWindow& window, const sf::Font* font, Screen active)
     barBg.setOutlineThickness(1.f);
     window.draw(barBg);
 
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         const float x = kTabFirstX + static_cast<float>(i) * kTabStep;
         const bool isActive = kTabScreens[i] == active;
@@ -1982,7 +1502,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
     switch (action)
     {
     case A_REG_GENERATE:
-        ui.reg[0].value = model.generateTrackingCode();
+        ui.reg[0].value = model.peekTrackingCode();
         if (ui.reg[0].value.empty())
         {
             ui.regMsg = "ERROR: no hay codigos libres";
@@ -2098,7 +1618,7 @@ void handleAction(int action, Ui& ui, GuiModel& model)
         break;
 
     case A_RESET:
-        model.resetDemo();
+        model.resetSeed();
         ui.regMsg.clear();
         ui.cliMsg.clear();
         ui.agMsg.clear();
@@ -2113,48 +1633,6 @@ void handleAction(int action, Ui& ui, GuiModel& model)
                 field.value.clear();
             }
         }
-        break;
-
-    case A_DEMO_PLAY:
-        ui.demoPlaying = !ui.demoPlaying;
-        break;
-
-    case A_DEMO_STEP:
-        if (!ui.demoPlaying)
-        {
-            // Un paso manual se maneja en drawDemo
-            ui.demoLastTime = -1.f; // forzar step
-        }
-        break;
-
-    case A_DEMO_LOAD:
-    {
-        const std::size_t added = model.seedRandomPackages(60);
-        if (added == 0)
-        {
-            ui.demoMsg = "Tope de 240 paquetes alcanzado";
-            break;
-        }
-
-        ui.demoMsg = "+" + std::to_string(added) + " paquetes";
-        ui.demoPlaying = true;
-        ui.demoTimeScale = 2.f;
-        break;
-    }
-
-    case A_DEMO_RESET:
-        model.resetDemo();
-        ui.demoPlaying = true;
-        ui.demoTimeScale = 1.f;
-        ui.demoSelectedPackage.clear();
-        ui.demoMsg.clear();
-        ui.regMsg.clear();
-        ui.cliMsg.clear();
-        ui.agMsg.clear();
-        ui.opMsg.clear();
-        ui.trMsg.clear();
-        ui.trackSummary.clear();
-        ui.trackRows.clear();
         break;
 
     default:
@@ -2183,7 +1661,6 @@ void primaryAction(Ui& ui, GuiModel& model)
         break;
     case Screen::Reports:
     case Screen::Help:
-    case Screen::Demo:
         break;
     }
 }
@@ -2233,14 +1710,15 @@ void initUi(Ui& ui)
     ui.op.push_back(makeField("Agencia", "AG-CCS-CH", 44.f, 186.f, 396.f, 42.f));
 
     ui.tr.push_back(
-        makeField("Codigo de rastreo", "ND-2026000001", 44.f, 140.f, 396.f, 42.f));
+        makeField("Codigo de rastreo", "ND-20260101-000001", 44.f, 140.f, 396.f,
+                  42.f));
 
     focusField(ui, 0);
 }
 
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
     GuiModel model;
     model.load(); // si hay nodedispatch.dat, continua la sesion anterior
@@ -2249,31 +1727,85 @@ int main(int argc, char** argv)
                             "NodeDispatch - logistica en memoria");
     window.setFramerateLimit(60);
 
-    // La fuente se busca junto al ejecutable y, si no, en el sistema.
-    const std::string executable = argc > 0 ? argv[0] : "";
-    const std::size_t slash = executable.find_last_of('/');
-    const std::string directory =
-        slash == std::string::npos ? std::string() : executable.substr(0, slash + 1);
+    // La fuente se busca junto al ejecutable (ruta resuelta por SO),
+    // luego en rutas del sistema Linux, y si todo falla se desactiva texto.
+    std::string directory;
+
+#if defined(__linux__)
+    // Linux: /proc/self/exe
+    char exePath[PATH_MAX];
+    ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+    if (len != -1)
+    {
+        exePath[len] = '\0';
+        const char* slash = std::strrchr(exePath, '/');
+        if (slash)
+            directory = std::string(exePath, slash - exePath + 1);
+    }
+#elif defined(_WIN32)
+    // Windows: GetModuleFileNameW
+    wchar_t exePathW[MAX_PATH];
+    DWORD lenW = GetModuleFileNameW(nullptr, exePathW, MAX_PATH);
+    if (lenW != 0 && lenW < MAX_PATH)
+    {
+        exePathW[lenW] = L'\0';
+        int needed = WideCharToMultiByte(CP_UTF8, 0, exePathW, -1, nullptr, 0, nullptr, nullptr);
+        if (needed > 0)
+        {
+            std::string exePath(needed, '\0');
+            WideCharToMultiByte(CP_UTF8, 0, exePathW, -1, exePath.data(), needed, nullptr, nullptr);
+            if (!exePath.empty() && exePath.back() == '\0') exePath.pop_back();
+            const char* slash = std::strrchr(exePath.c_str(), '\\');
+            if (!slash) slash = std::strrchr(exePath.c_str(), '/');
+            if (slash)
+                directory = std::string(exePath.c_str(), slash - exePath.c_str() + 1);
+        }
+    }
+#elif defined(__APPLE__)
+    // macOS: _NSGetExecutablePath
+    char exePath[PATH_MAX];
+    uint32_t size = PATH_MAX;
+    if (_NSGetExecutablePath(exePath, &size) == 0)
+    {
+        const char* slash = std::strrchr(exePath, '/');
+        if (slash)
+            directory = std::string(exePath, slash - exePath + 1);
+    }
+#endif
 
     sf::Font font;
-    bool hasFont = font.loadFromFile(directory + "assets/DejaVuSans.ttf");
+    bool hasFont = false;
+
+    if (!directory.empty())
+    {
+        hasFont = font.loadFromFile(directory + "assets/DejaVuSans.ttf");
+    }
+
+    // Fallback: rutas del sistema (solo Linux)
+#if defined(__linux__)
     if (!hasFont)
     {
         hasFont = font.loadFromFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
     }
     if (!hasFont)
     {
-        hasFont = font.loadFromFile(
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+        hasFont = font.loadFromFile("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
     }
+#endif
+
     if (!hasFont)
     {
-        std::cerr << "Aviso: sin fuente TTF; el texto no se dibujara.\n";
+        std::cerr << "Aviso: fuente DejaVuSans.ttf no encontrada; el texto se deshabilitara.\n";
     }
     const sf::Font* fontPtr = hasFont ? &font : nullptr;
 
     Ui ui;
     initUi(ui);
+
+    if (fontPtr == nullptr)
+    {
+        window.setTitle("NodeDispatch - Sin fuente (texto deshabilitado)");
+    }
 
     while (window.isOpen())
     {
@@ -2320,9 +1852,6 @@ int main(int argc, char** argv)
                 case sf::Keyboard::F7:
                     ui.screen = Screen::Help;
                     break;
-                case sf::Keyboard::F8:
-                    ui.screen = Screen::Demo;
-                    break;
                 case sf::Keyboard::Tab:
                     focusField(ui, ui.active + 1);
                     break;
@@ -2368,7 +1897,7 @@ int main(int argc, char** argv)
                 const float my = static_cast<float>(event.mouseButton.y);
 
                 // Pestanas: mismo rectangulo que dibuja drawTabBar.
-                for (int i = 0; i < 8; ++i)
+                for (int i = 0; i < 7; ++i)
                 {
                     const float tx = kTabFirstX + static_cast<float>(i) * kTabStep;
                     if (mx >= tx && mx <= tx + kTabWidth && my >= kTabY &&
@@ -2400,36 +1929,6 @@ int main(int argc, char** argv)
                         {
                             focusField(ui, static_cast<int>(i));
                             break;
-                        }
-                    }
-                }
-
-                // Camino los controles de la demo (F8): slider y filtros.
-                if (ui.screen == Screen::Demo)
-                {
-                    if (mx >= kDemoSliderX &&
-                        mx <= kDemoSliderX + kDemoSliderW &&
-                        my >= kDemoSliderY - 10.f && my <= kDemoSliderY + 16.f)
-                    {
-                        const float ratio =
-                            std::min(std::max((mx - kDemoSliderX) / kDemoSliderW,
-                                              0.f),
-                                     1.f);
-                        ui.demoTimeScale = 0.25f + ratio * 3.75f;
-                    }
-
-                    bool* filters[5] = {&ui.demoShowQueue, &ui.demoShowInventory,
-                                        &ui.demoShowInTransit,
-                                        &ui.demoShowDelivered,
-                                        &ui.demoShowReturned};
-                    for (int i = 0; i < 5; ++i)
-                    {
-                        const float filterY =
-                            kDemoFilterY + static_cast<float>(i) * kDemoFilterStep;
-                        if (mx >= 24.f && mx <= 272.f && my >= filterY &&
-                            my <= filterY + 20.f)
-                        {
-                            *filters[i] = !*filters[i];
                         }
                     }
                 }
@@ -2474,7 +1973,7 @@ int main(int argc, char** argv)
         drawTabBar(window, fontPtr, ui.screen);
 
         int screenIndex = 0;
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 7; ++i)
         {
             if (kTabScreens[i] == ui.screen)
             {
@@ -2513,9 +2012,6 @@ int main(int argc, char** argv)
             break;
         case Screen::Help:
             drawHelp(window, fontPtr);
-            break;
-        case Screen::Demo:
-            drawDemo(window, fontPtr, ui, model);
             break;
         }
 
