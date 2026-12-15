@@ -53,6 +53,13 @@ if(BUILD_SFML)
     set(SFML_BUILD_DOC          OFF CACHE BOOL "" FORCE)
     set(SFML_INSTALL_PKGCONFIG  OFF CACHE BOOL "" FORCE)
 
+    # DeSiGNAR expone _ITERATOR_DEBUG_LEVEL=0 en su interfaz INTERFACE y lo
+    # propaga a todo el proyecto. SFML debe compilarse con el mismo valor o el
+    # enlace Debug en MSVC falla con LNK2038 (SFML se anade despues y hereda).
+    if(MSVC)
+        add_compile_definitions(_ITERATOR_DEBUG_LEVEL=0)
+    endif()
+
     FetchContent_Declare(sfml
         GIT_REPOSITORY https://github.com/SFML/SFML.git
         GIT_TAG        2.6.1
