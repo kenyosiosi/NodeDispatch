@@ -49,6 +49,7 @@ nodedispatch.dat
 *.log
 *.wal
 *.snapshot
+*.nd1
 *.tmp
 
 # Paquetes de entrega
