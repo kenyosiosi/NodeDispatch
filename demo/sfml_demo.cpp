@@ -96,7 +96,6 @@ struct Theme {
 inline Theme g_theme; // instancia global
 
 constexpr float kWindowW = 1280.f;
-constexpr float kWindowH = 800.f;
 
 // Tablas: la misma caja sirve para dibujar las filas y para clicarlas.
 constexpr float kTableX = 500.f;
