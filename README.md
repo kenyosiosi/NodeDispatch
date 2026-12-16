@@ -13,7 +13,7 @@
 con tag anotado sobre el commit de cierre de `main`.
 
 El motor está completo: jerarquía geográfica, inventario, rastreo, cola de
-despacho por prioridad, reportes, auditoría y fachada, con **136 pruebas** en
+despacho por prioridad, reportes, auditoría y fachada, con **146 pruebas** en
 verde y CI en Ubuntu 24.04, macOS 15 y Windows 2022. El producto es la GUI SFML
 de siete pantallas; la CLI se conserva como herramienta de pruebas. La
 especificación técnica sigue en [`docs/SDD.md`](docs/SDD.md).
@@ -21,8 +21,8 @@ especificación técnica sigue en [`docs/SDD.md`](docs/SDD.md).
 ## ⬇️ Descargas
 
 El [Release v1.0](https://github.com/kenyosiosi/NodeDispatch/releases/tag/v1.0)
-trae dos entregables para Linux x86_64: `NodeDispatch-1.0.0-x86_64.AppImage` y
-`NodeDispatch-1.0.0-linux-x86_64.zip`. Los dos traen el mismo binario y sus
+trae dos entregables para Linux x86_64: un AppImage y un ZIP con el binario y
+`assets/`. Los dos traen el mismo binario y sus
 SHA-256 están en el cuerpo del Release. Requieren glibc 2.38 (Ubuntu 24.04+,
 Debian 13+); para el AppImage, FUSE2 o `--appimage-extract-and-run`.
 
@@ -69,7 +69,7 @@ NodeDispatch/
 ├── include/nodedispatch/   # Cabeceras del núcleo
 ├── src/                    # Implementación del núcleo y de la CLI
 ├── scripts/                # Build, tests, demo y empaquetado Linux
-├── tests/                  # 136 pruebas (doctest + casos de CTest)
+├── tests/                  # 146 pruebas (doctest + casos de CTest)
 ├── .gitignore
 ├── CMakeLists.txt          # DeSiGNAR v4.0.1 + targets del proyecto
 └── README.md
@@ -186,9 +186,9 @@ de 4 semanas están en el
 bash scripts/package-linux.sh
 ```
 
-Deja `dist/NodeDispatch-1.0.0-linux-x86_64.zip` con el binario, la fuente en
-`assets/` y un `LEEME.txt`. No hace falta compilar nada en la máquina del
-cliente: se descomprime y se ejecuta `run.sh`.
+Deja `dist/NodeDispatch.zip` con el ejecutable `NodeDispatch`, la fuente en
+`assets/` y un `LEEME.txt`, todo en la raíz del ZIP: se descomprime y se ejecuta
+`run.sh` (o el propio binario).
 
 SFML y la libstdc++ se enlazan estáticamente, así que el ZIP no depende de la
 libstdc++ donde se compiló. Queda glibc: el binario pide **2.38** (Ubuntu 24.04+,
@@ -199,8 +199,8 @@ ese mínimo habría que compilar el paquete en una distro más vieja.
 `CMakeLists.txt` y compila con 4 hilos (`JOBS`) porque SFML entero agota la
 memoria de WSL si se lanzan todos los núcleos.
 
-El mismo script deja además `dist/NodeDispatch-1.0.0-x86_64.AppImage`. Se abre
-con doble clic o con `./NodeDispatch-1.0.0-x86_64.AppImage`; el ZIP sigue
+El mismo script deja además el AppImage (`dist/NodeDispatch-1.1.0-x86_64.AppImage`).
+Se abre con doble clic o con `./NodeDispatch-1.1.0-x86_64.AppImage`; el ZIP sigue
 disponible como respaldo. Requisitos y límites:
 
 - El AppImage se construye en Ubuntu 24.04 y pide **glibc 2.38** (Igual que el
