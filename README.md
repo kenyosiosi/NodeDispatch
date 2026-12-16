@@ -8,9 +8,9 @@
 
 ## 📌 Estado del Proyecto
 
-**Versión:** `v1.0` — publicada como
-[Release v1.0](https://github.com/kenyosiosi/NodeDispatch/releases/tag/v1.0),
-con tag anotado sobre el commit de cierre de `main`.
+**Versión:** `v1.1.0` (en preparación, entrega del 18/12/2026). El cierre va por
+PR `development → main` con tag anotado; los tags publicados están en
+[Releases](https://github.com/kenyosiosi/NodeDispatch/releases).
 
 El motor está completo: jerarquía geográfica, inventario, rastreo, cola de
 despacho por prioridad, reportes, auditoría y fachada, con **146 pruebas** en
@@ -20,8 +20,8 @@ especificación técnica sigue en [`docs/SDD.md`](docs/SDD.md).
 
 ## ⬇️ Descargas
 
-El [Release v1.0](https://github.com/kenyosiosi/NodeDispatch/releases/tag/v1.0)
-trae dos entregables para Linux x86_64: un AppImage y un ZIP con el binario y
+Cada [Release](https://github.com/kenyosiosi/NodeDispatch/releases) de Linux
+x86_64 trae dos entregables: un AppImage y un ZIP con el binario y
 `assets/`. Los dos traen el mismo binario y sus
 SHA-256 están en el cuerpo del Release. Requieren glibc 2.38 (Ubuntu 24.04+,
 Debian 13+); para el AppImage, FUSE2 o `--appimage-extract-and-run`.
@@ -171,7 +171,8 @@ La CLI (`build/nodedispatch_cli`) sigue disponible para pruebas de dominio:
 
 Las características se integran a `development` mediante *pull requests* y, una vez
 estables, `development` se fusiona en `main`. El cierre de la semana 4 se hizo
-así: PR `development → main`, merge commit y tag anotado `v1.0`.
+así: PR `development → main`, merge commit y tag anotado `v1.0`; la entrega
+final repite el mismo camino con `v1.1.0`.
 
 ## 📄 Documentación Completa
 
