@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <locale>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -217,7 +218,7 @@ void GuiModel::seed()
 
     // Un prepago ya en destino y un cobro destino a domicilio sin pagar.
     Package prepaid;
-    prepaid.trackingCode = "ND-2026000001";
+    prepaid.trackingCode = "ND-20260101-000001";
     prepaid.senderId = "V-1";
     prepaid.receiverId = "V-2";
     prepaid.targetAgencyId = "AG-CCS-CH";
@@ -230,7 +231,7 @@ void GuiModel::seed()
     app_->registerPackage(prepaid);
 
     Package cash;
-    cash.trackingCode = "ND-2026000002";
+    cash.trackingCode = "ND-20260101-000002";
     cash.senderId = "V-1";
     cash.receiverId = "V-3";
     cash.targetAgencyId = "AG-CCS-CH";
@@ -425,6 +426,11 @@ std::string GuiModel::agencyTree() const
 std::string GuiModel::generateTrackingCode()
 {
     return app_->generateTrackingCode();
+}
+
+std::string GuiModel::peekTrackingCode()
+{
+    return app_->peekTrackingCode();
 }
 
 std::string GuiModel::registerPackage(const std::string& trackingCode,
@@ -719,7 +725,7 @@ bool GuiModel::load()
     return app_->load(kSnapshotPath);
 }
 
-void GuiModel::resetDemo()
+void GuiModel::resetSeed()
 {
     app_ = std::make_unique<NodeDispatch>();
     seed();

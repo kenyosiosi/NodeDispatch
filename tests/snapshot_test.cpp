@@ -159,6 +159,27 @@ TEST_CASE("cargar dos veces el mismo archivo es idempotente (S4.2)")
     removeFile(kFileA);
 }
 
+TEST_CASE("guardar dos veces sobre el mismo archivo lo reemplaza (S4.2)")
+{
+    const char* path = "nodedispatch_snapshot_overwrite.nd1";
+
+    NodeDispatch app;
+    buildState(app);
+    REQUIRE(app.save(path));
+
+    // Segundo guardado sobre un archivo que ya existe: debe reemplazarlo.
+    REQUIRE(app.registerPackage(
+        paquete("ND-EXTRA", "AG-VAL", PackageStatus::REGISTERED, 1795009999)));
+    REQUIRE(app.save(path));
+
+    NodeDispatch cargado;
+    REQUIRE(cargado.load(path));
+    CHECK(cargado.trackPackage("ND-EXTRA").has_value());
+    CHECK(cargado.allPackages().size() == app.allPackages().size());
+
+    removeFile(path);
+}
+
 TEST_CASE("una linea corrupta devuelve false sin cargar nada (S4.2)")
 {
     NodeDispatch app;

@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 
 BUILD_DIR=build-release
 VERSION=$(awk '/^project\(NodeDispatch/{f=1} f && /VERSION/ {print $2; exit}' CMakeLists.txt)
-NAME="NodeDispatch-$VERSION-linux-x86_64"
+# El enunciado pide literalmente NodeDispatch.zip con un ejecutable NodeDispatch.
+NAME="NodeDispatch"
 # SFML y DeSiGNAR se compilan enteros: en WSL, un cc1plus por nucleo agota la
 # memoria del VM y lo deja sin responder. Cuatro es suficiente y seguro.
 JOBS="${JOBS:-4}"
@@ -23,25 +24,29 @@ echo "==> Compilando la GUI"
 cmake --build "$BUILD_DIR" --target nodedispatch_gui --parallel "$JOBS"
 
 echo "==> Armando dist/$NAME"
-rm -rf "dist/$NAME" "dist/$NAME.zip"
-mkdir -p "dist/$NAME"
-cp "$BUILD_DIR/nodedispatch_gui" "dist/$NAME/"
-cp -r assets "dist/$NAME/"
+rm -rf "dist/$NAME" "dist/$NAME.zip" "dist/assets" "dist/LEEME.txt" "dist/run.sh"
+mkdir -p dist
+cp "$BUILD_DIR/nodedispatch_gui" "dist/$NAME"
+cp -r assets "dist/assets"
 
-cat > "dist/$NAME/run.sh" <<'EOF'
+cat > "dist/run.sh" <<'EOF'
 #!/usr/bin/env bash
 # Abre NodeDispatch desde su carpeta: ahi viven assets/ y los datos.
 cd "$(dirname "$0")"
-exec ./nodedispatch_gui "$@"
+exec ./NodeDispatch "$@"
 EOF
-chmod +x "dist/$NAME/run.sh"
+chmod +x "dist/run.sh"
 
-cat > "dist/$NAME/LEEME.txt" <<EOF
+cat > "dist/LEEME.txt" <<EOF
 NodeDispatch $VERSION - logistica en memoria
 
 Requisitos
   Linux de escritorio con glibc 2.38 o superior: Ubuntu 24.04+, Debian 13+,
   Fedora 39+. X11 o Wayland. No hace falta instalar nada mas.
+
+  Compilado para GNU/Linux x86-64 con glibc 2.38 (Ubuntu 24.04 o posterior).
+  Si tu distribucion es mas antigua, compila desde el codigo fuente con
+  instrucciones_compilacion.md.
 
 Como abrirlo
   1. Descomprime este ZIP.
@@ -52,11 +57,11 @@ Datos
   los datos de demostracion.
 
 Controles
-  F1-F4 cambian de pantalla, Tab pasa de campo, Enter ejecuta la accion
+  F1-F7 cambian de pantalla, Tab pasa de campo, Enter ejecuta la accion
   principal y Esc sale guardando. El raton tambien funciona.
 EOF
 
-(cd dist && cmake -E tar cf "$NAME.zip" --format=zip "$NAME")
+(cd dist && cmake -E tar cf "$NAME.zip" --format=zip "$NAME" assets LEEME.txt run.sh)
 
 echo "Listo: dist/$NAME.zip"
 

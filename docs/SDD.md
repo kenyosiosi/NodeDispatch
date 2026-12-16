@@ -562,6 +562,7 @@ public:
     // --- Paquetes ---
     bool registerPackage(const Package& pkg);
     std::string generateTrackingCode();
+    std::string peekTrackingCode();
     std::optional<Package> trackPackage(const std::string& trackingCode) const;
     bool updatePaymentStatus(const std::string& trackingCode, PaymentStatus status);
     bool updatePackageStatus(const std::string& trackingCode, PackageStatus status);
@@ -618,6 +619,11 @@ estable se usa `toMessage(OperationResult)` (S1.5), que es `constexpr` y
   si no, solo deja un evento de paso. Cualquier otro estado devuelve `false`.
 - `generateTrackingCode`: devuelve el siguiente código `ND-AAAAMMDD-NNNNNN`
   libre; `registerPackage` lo usa cuando el paquete llega sin código.
+- `peekTrackingCode`: devuelve el código que emitiría `generateTrackingCode`,
+  pero no reserva el código devuelto; puede consumir códigos ocupados previos
+  con `next()`. Si el código ya existe en el motor (por ejemplo tras `load()`),
+  lo salta y repite hasta encontrar uno libre. La secuencia avanza al registrar
+  o al saltar códigos ocupados, nunca al consultar.
 - `packageHistory`: copia de los eventos del paquete con la sede de cada uno.
 - `updatePackageStatus`: valida la transición según la tabla 5.1 y la regla 5.2.
   Las transiciones nombradas (`OUT_FOR_DELIVERY`, `DELIVERED`, `RETURNED`) se

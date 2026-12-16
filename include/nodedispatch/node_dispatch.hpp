@@ -156,6 +156,9 @@ public:
     // Genera un codigo de rastreo unico (usa el generador del nucleo).
     std::string generateTrackingCode();
 
+    // Proximo codigo libre sin reservarlo; salta los ya registrados.
+    std::string peekTrackingCode();
+
 private:
     GeographicHierarchy agencies_;
     ClientIndex clients_;

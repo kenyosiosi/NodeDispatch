@@ -113,4 +113,39 @@ TEST_CASE("mil codigos del mismo dia son unicos (N2)")
     CHECK(previous == "ND-20261118-001000");
 }
 
+TEST_CASE("peek devuelve el proximo codigo sin consumirlo (N2)")
+{
+    TrackingCodeGenerator generator;
+    std::string first;
+    REQUIRE(generator.peek(kReference, first) == OperationResult::OK);
+    CHECK(first == "ND-20261118-000001");
+    CHECK(generator.sequence() == 0);
+
+    // Idempotente: dos consultas seguidas dan lo mismo y no avanzan.
+    std::string again;
+    REQUIRE(generator.peek(kReference, again) == OperationResult::OK);
+    CHECK(again == first);
+    CHECK(generator.sequence() == 0);
+
+    // El dia nuevo arranca en 000001 aunque el dia actual lleve dos codigos.
+    std::string consumed;
+    REQUIRE(generator.next(kReference, consumed) == OperationResult::OK);
+    REQUIRE(generator.next(kReference, consumed) == OperationResult::OK);
+
+    std::string tomorrow;
+    REQUIRE(generator.peek(kNextDay, tomorrow) == OperationResult::OK);
+    CHECK(tomorrow == "ND-20261119-000001");
+    CHECK(generator.sequence() == 2); // peek no toca el estado del dia actual
+
+    // Borde del tope: con 999999 emitidos no hay codigo que ofrecer.
+    TrackingCodeGenerator full;
+    for (std::uint64_t i = 0; i < kMaxTrackingSequence; ++i)
+    {
+        std::string code;
+        REQUIRE(full.next(kReference, code) == OperationResult::OK);
+    }
+    std::string none;
+    CHECK(full.peek(kReference, none) == OperationResult::INVALID_STATE);
+}
+
 } // TEST_SUITE
