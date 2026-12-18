@@ -87,6 +87,18 @@ NodeDispatch/
 Requisitos: **CMake 3.20+** y un compilador **C++17**. `FetchContent` descarga y
 compila DeSiGNAR v4.0.1 automáticamente en `build/_deps/`.
 
+### Preparación por sistema operativo
+
+| Sistema | Preparación | Compilar y ejecutar |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu/Debian)** | `sudo apt-get install -y libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libfreetype6-dev libudev-dev` | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`<br>`cmake --build build --parallel 4`<br>`./build/nodedispatch_gui` |
+| **Windows (MSYS2 UCRT64)** | Instala MSYS2 y, en la shell **UCRT64**: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja git` | `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`<br>`cmake --build build --parallel 4`<br>`./build/nodedispatch_gui.exe` |
+| **macOS (Intel / Apple Silicon)** | `xcode-select --install` y CMake 3.20+ (instalador oficial o `brew install cmake`) | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`<br>`cmake --build build --parallel 4`<br>`./build/nodedispatch_gui` |
+
+Los pasos completos, requisitos por versión, la alternativa con MSVC y la
+solución de problemas frecuentes están en
+[`instrucciones_compilacion.md`](instrucciones_compilacion.md).
+
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
